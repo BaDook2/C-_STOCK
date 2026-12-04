@@ -19,6 +19,57 @@ internal static class StrategySampleFixtures
     private static readonly Instrument Instrument=new("TEST",Exchange.NASDAQ);
     private static StockItem Stock=>new("TEST","합성 검증 종목 · TEST",Exchange.NASDAQ,"TEST.O");
     public static StrategySample[] All()=>Inje().Concat(Bin()).ToArray();
+    public static StrategySample InKorea(StrategySample source)
+    {
+        // KRX 09:00 is still the previous New York date. Cover trade-day selection as well as pricing.
+        var offset = DateTimeOffset.Parse("2026-10-05T09:00:00+09:00") - Epoch;
+        var stock = new StockItem("123456", "합성 국내 종목", Exchange.KRX, "123456") { Board = "KOSPI" };
+        var instrument = new Instrument(stock.Symbol, stock.Exchange);
+        const decimal scale = InjesStrategyDefinition.DefaultKrwAmountScale;
+        PriceBar ScaleBar(PriceBar b) => b with
+        {
+            Time = b.Time + offset, Open = b.Open * scale, High = b.High * scale,
+            Low = b.Low * scale, Close = b.Close * scale
+        };
+        var events = source.Events.Select(e => e with
+        {
+            Instrument = instrument, ExchangeTime = e.ExchangeTime + offset, ReceivedTime = e.ReceivedTime + offset,
+            AvailableAt = e.AvailableAt + offset, LastPrice = e.LastPrice * scale, TradePrice = e.TradePrice * scale,
+            Bid = e.Bid * scale, Ask = e.Ask * scale,
+            TradingSession = e.TradingSession is { } s ? s with { Open = s.Open + offset, Close = s.Close + offset, KnownAt = s.KnownAt + offset } : null,
+            StrategyReference = e.StrategyReference is { } reference ? reference with
+            {
+                KnownAt = reference.KnownAt + offset, PreviousClose = reference.PreviousClose * scale,
+                SessionOpen = reference.SessionOpen * scale, TickSize = reference.TickSize * scale,
+                DailyTradingValue = reference.DailyTradingValue * scale, AverageDailyTradingValue = reference.AverageDailyTradingValue * scale,
+                DailyBars = reference.DailyBars.Select(b => new InjesKnownBar(ScaleBar(b.Bar), b.ClosedAt + offset, b.KnownAt + offset)).ToArray(),
+                HistoricalSessionVolumes = reference.HistoricalSessionVolumes.Select(v => v with { KnownAt = v.KnownAt + offset }).ToArray()
+            } : null,
+            BinSession = e.BinSession is { } bin ? bin with
+            {
+                Exchange = Exchange.KRX, Open = bin.Open + offset, Close = bin.Close + offset, KnownAt = bin.KnownAt + offset
+            } : null,
+            BinMetadata = e.BinMetadata is { } m ? m with
+            {
+                Instrument = instrument, KnownAt = m.KnownAt + offset, ValidUntil = m.ValidUntil + offset,
+                PriceRule = m.PriceRule is { } rule ? rule with
+                {
+                    KnownAt = rule.KnownAt + offset, EffectiveFrom = rule.EffectiveFrom + offset,
+                    EffectiveUntil = rule.EffectiveUntil + offset, Bands = [new(0, null, .01m * scale)]
+                } : null
+            } : null,
+            BinCompletedBars = e.BinCompletedBars.Select(b => b with
+            {
+                Instrument = instrument, OpenedAt = b.OpenedAt + offset, ClosedAt = b.ClosedAt + offset, KnownAt = b.KnownAt + offset,
+                Open = b.Open * scale, High = b.High * scale, Low = b.Low * scale, Close = b.Close * scale
+            }).ToArray()
+        }).ToArray();
+        // Earlier profiles may have saved an exchange selection. The application uses the selected instrument.
+        var profile = source.Profile.SelectedSystem == StrategySystem.Bin
+            ? source.Profile with { Bin = source.Profile.Bin with { Market = source.Profile.Bin.Market with { EnabledExchanges = [Exchange.NASDAQ] } } }
+            : source.Profile;
+        return source with { Case = source.Case + "-KRX", Stock = stock, Events = events, Profile = profile };
+    }
     private static void Parameters<T>(InjesStrategyDefinition d,Action<T> edit)
     {var p=d.StrategyParameters.Deserialize<T>(InjesStrategyJson.Options)!;edit(p);d.StrategyParameters=JsonSerializer.SerializeToElement(p,InjesStrategyJson.Options);d.RefreshEffective();}
     private static IEnumerable<StrategySample> Inje()

@@ -12,7 +12,7 @@ public sealed class MultiTradeRow:Observable
     public void BindSelection(Action<StockItem,bool> callback)=>selectionChanged=callback;
     public void SetSelected(bool value){if(selected==value)return;selected=value;Changed(nameof(Selected));}
     public string State {get=>state;set{state=value;Changed();}}public string Signal {get=>signal;set{signal=value;Changed();}}public string Error {get=>error;set{error=value;Changed();}}
-    public int Owned {get=>owned;set{owned=value;Changed();}}public int Pending {get=>pending;set{pending=value;Changed();}}public string Profit=>profit.ToString("+0.########;-0.########;0",CultureInfo.InvariantCulture)+" USD (평가손익)";
+    public int Owned {get=>owned;set{owned=value;Changed();}}public int Pending {get=>pending;set{pending=value;Changed();}}public string Profit=>profit.ToString("+0.########;-0.########;0",CultureInfo.InvariantCulture)+" "+Stock.Currency+" (평가손익)";
     public void Apply(LiveBatchRowStatus s){State=s.Status;Signal=s.Signal;Owned=s.Owned;Pending=s.Pending;Error=s.Error;profit=s.Profit;Changed(nameof(Profit));}
 }
 public sealed record MultiTradeDraft(StockItem Stock,string Preset,string Budget,bool Selected);
@@ -47,7 +47,7 @@ public sealed class MultiTradeViewModel:Observable
     public string PublicBarUnit {get=>publicBarUnit;set{publicBarUnit=TimeBarSelection.NormalizeUnit(value);PublicBarValue=TimeBarSelection.NormalizeValue(PublicBarValue,publicBarUnit);Changed();Changed(nameof(PublicBarValue));Changed(nameof(PublicBarValues));}}
     public string[] PublicBarValues=>TimeBarSelection.Values(PublicBarUnit);
     public TimeBarUnitOption[] PublicBarUnits=>TimeBarSelection.Options;
-    public string RealtimeAvailabilityText=>mockMode()?"Inje 전략은 원본 미국 체결·호가 자료로만 판단합니다. 일봉·현재가 폴링으로 틱을 생성하지 않으며 필요한 당시 자료가 없으면 진입을 보류합니다.":"실시간 가상 전략은 연결 증권사 시세를 받아 가상 계좌에만 주문합니다.";
+    public string RealtimeAvailabilityText=>mockMode()?"Inje 전략은 원본 체결·호가 자료로만 판단합니다. 일봉·현재가 폴링으로 틱을 생성하지 않으며 필요한 당시 자료가 없으면 진입을 보류합니다.":"실시간 가상 전략은 연결 증권사 시세를 받아 가상 계좌에만 주문합니다.";
     public event Action<string>? NotificationRequested;
     public string DialogTitle=>UseMock?"가상 계좌 전략 실행":"실제 계좌 전략 실행";
     public string Account=>account();public bool CanEdit=>!busy&&!running&&!resumeProtection;public bool IsLocked=>!CanEdit;public bool CanToggleMock=>CanEdit&&!modeLocked;public bool CanToggleRealtime=>CanEdit&&UseMock&&!modeLocked;public bool UseMock {get=>useMock;set{if(!CanToggleMock||useMock==value)return;useMock=value;if(!value)useRealtime=true;Changed();Changed(nameof(UseRealtime));Reload();}}public bool UseRealtime {get=>useRealtime;set{if(!CanToggleRealtime||useRealtime==value)return;useRealtime=value;Changed();Reload();}}public bool CanUseLiveBudget=>CanEdit;public string RunCaption=>resumeProtection?"보호 감시 재개":UseMock?(UseRealtime?"실시간 모의매매 시작":"종목별 모의 백테스트"):supported()?"실제 계좌 일괄수행":"실제 실행 지원 전";public string LaunchContextText=>modeLocked?(UseMock?mockMode()?"가상 계좌 전략을 오프라인에서 설정합니다. 실제 계좌 주문은 전송하지 않습니다.":"가상 계좌 주문에서 열었습니다. 실제 주문 없이 실시간 시세로 전략을 실행합니다.":"실제 계좌 주문에서 열었습니다. 선택 계좌로만 전략 주문을 실행합니다."):"모의/실제 실행 방식을 직접 선택합니다.";public string Message {get=>message;private set{message=value;Changed();}}public bool Running=>running;

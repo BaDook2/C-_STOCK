@@ -34,6 +34,31 @@ internal static partial class Program
         inje.IsExpanded=bin.IsExpanded=true;Dispatcher.UIThread.RunJobs();foreach(var e in panel.GetVisualDescendants().OfType<Expander>().ToArray())e.IsExpanded=true;Dispatcher.UIThread.RunJobs();window.UpdateLayout();AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var inputs=panel.GetVisualDescendants().OfType<SettingInput>().ToArray();var expected=editor.InjeGroups.Concat(editor.BinGroups).Sum(g=>g.Fields.Length);Check(inputs.Length==expected&&inputs.All(i=>i.Content is Control),"every actual parameter creates an editor ("+expected+")");
         var time=inputs.Where(i=>((LegacyParameter)i.DataContext!).HasTimeUnit).ToArray();Check(time.Length>20&&time.All(i=>i.Content is Grid g&&g.Children.OfType<ComboBox>().Any()),"every Bin duration and timeframe has an adjacent unit combo");
+        var fixedUnits = inputs.Where(i => i.DataContext is LegacyParameter p && p.DisplayUnit.Length > 0).ToArray();
+        Check(fixedUnits.Length > 90 && fixedUnits.All(i =>
+            i.Content is TextBox { InnerRightContent: TextBlock label } box
+            && label.Text == ((LegacyParameter)i.DataContext!).DisplayUnit
+            && label.IsEffectivelyVisible
+            && box.Text == ((LegacyParameter)i.DataContext!).Text),
+            "fixed units are visibly rendered in actual parameter editors, independent of the saved numeric text");
+        LegacyParameter Field(string path) => (LegacyParameter)inputs.Single(i => ((LegacyParameter)i.DataContext!).Path == path).DataContext!;
+        Check(Field("commonParameters.MinPrice").DisplayUnit == "기준 금액"
+            && Field("options.KrwAmountScale").DisplayUnit == "배"
+            && Field("market.countryProfiles.krx.plannedInvestment").DisplayUnit == "KRW"
+            && Field("market.countryProfiles.us.plannedInvestment").DisplayUnit == "USD"
+            && Field("market.countryProfiles.us.fees.0.perShare").DisplayUnit == "USD/주"
+            && Field("market.countryProfiles.us.fees.0.from").DisplayUnit == "YYYY-MM-DD"
+            && Field("market.countryProfiles.us.fees.0.knownAt").DisplayUnit == "시차 포함",
+            "Inje and country-specific Bin amounts, per-share fees and date formats use distinct labels");
+        var barInput = (Grid)inputs.Single(i => ReferenceEquals(i.DataContext, Field("regime.timeframe"))).Content!;
+        var elapsedInput = (Grid)inputs.Single(i => ReferenceEquals(i.DataContext, Field("regime.lookback"))).Content!;
+        Check(barInput.Children.OfType<ComboBox>().Single().SelectedItem is ParameterChoice { Label: "분봉" }
+            && elapsedInput.Children.OfType<ComboBox>().Single().SelectedItem is ParameterChoice { Label: "분" }
+            && panel.FindControl<TextBox>("BinCashUsdInput")!.InnerRightContent is TextBlock { Text: "USD", IsEffectivelyVisible: true }
+            && panel.FindControl<TextBox>("BinCashKrwInput")!.InnerRightContent is TextBlock { Text: "KRW", IsEffectivelyVisible: true },
+            "active bar and duration choices plus both initial cash units are visible");
+        using (var unitFrame = window.CaptureRenderedFrame())
+            unitFrame!.Save(Path.Combine(output, "strategy-units.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
         Check(inputs.Where(i=>((LegacyParameter)i.DataContext!).ReadOnly).All(i=>((Control)i.Content!).IsEnabled==false),"fixed limit-only and no-pyramiding policy controls cannot be altered");
         Check(!panel.GetVisualDescendants().OfType<TextBox>().Any(b=>b.AcceptsReturn),"no legacy market facts JSON editor remains");
         var helpField=editor.InjeGroups.SelectMany(g=>g.Fields).Single(f=>f.Path=="commonParameters.MinPrice");
@@ -45,5 +70,20 @@ internal static partial class Program
 
         foreach(var e in panel.GetVisualDescendants().OfType<Expander>().ToArray())e.IsExpanded=false;Dispatcher.UIThread.RunJobs();AvaloniaHeadlessPlatform.ForceRenderTimerTick();using(var image=window.CaptureRenderedFrame())image!.Save(Path.Combine(output,"strategy-two-systems.png"),Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
         window.Close();editor.FeeRows[0].Remove.Execute(null);Check(editor.CurrentProfile().Bin.Market.CountryProfiles.US.Fees.Length==0,"fee delete changes only current draft");
+        bool HasNumericUnit(LegacyParameter f) => f.Metadata.InputKind is not (ParameterInputKind.Integer or ParameterInputKind.Decimal)
+            || f.DisplayUnit.Length > 0 || (f.HasTimeUnit && f.UnitChoices.Any(choice => choice.Value == f.Unit));
+        foreach (var choice in editor.InjeChoices)
+        {
+            editor.InjeId = choice.Value;
+            var modeField = editor.InjeGroups.Single(g => g.Name == "Standard / Advanced").Fields.Single();
+            modeField.Text = "Advanced";
+            Check(editor.InjeGroups.SelectMany(g => g.Fields).All(HasNumericUnit), choice.Value + " Advanced has a unit for every numeric parameter");
+            modeField = editor.InjeGroups.Single(g => g.Name == "Standard / Advanced").Fields.Single();
+            modeField.Text = "Standard";
+            Check(editor.InjeGroups.Last().Fields.All(f => f.DisplayUnit == "단계 (1–5)"), choice.Value + " Standard labels all six strengths");
+        }
+        editor.AddKrwFee.Execute(null);
+        editor.AddUsdFee.Execute(null);
+        Check(editor.BinGroups.SelectMany(g => g.Fields).All(HasNumericUnit), "Bin has a unit for every numeric field including both fee schedules");
     }
 }

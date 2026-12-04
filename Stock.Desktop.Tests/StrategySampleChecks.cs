@@ -14,7 +14,7 @@ internal static partial class Program
 {
     private sealed class SampleMarket(StrategySample sample):IPublicMarketData
     {
-        private readonly StockItem missing=sample.Stock with{Symbol="MISS",Name="원본 자료 없는 비교 종목",ProviderCode="MISS.O"};
+        private readonly StockItem missing=sample.Stock with{Symbol=sample.Stock.Exchange==Exchange.KRX?"000001":"MISS",Name="원본 자료 없는 비교 종목",ProviderCode=sample.Stock.Exchange==Exchange.KRX?"000001":"MISS.O"};
         public Task<IReadOnlyList<StockItem>> Search(string q,string region,CancellationToken t)=>Task.FromResult<IReadOnlyList<StockItem>>([sample.Stock]);
         public Task<IReadOnlyList<StockItem>> Universe(string region,int count,CancellationToken t)=>Task.FromResult<IReadOnlyList<StockItem>>([sample.Stock,missing]);
         public Task<StockItem> Describe(StockItem stock,CancellationToken t)=>Task.FromResult(stock);
@@ -24,7 +24,7 @@ internal static partial class Program
     {
         BundledSampleChecks();
         var samples=StrategySampleFixtures.All();Check(samples.Length==9&&samples.Count(s=>s.Profile.SelectedSystem==StrategySystem.Inje)==4,"four Inje algorithms and all five Bin entry patterns have independent complete sample profiles");
-        var summaries=new List<object>();foreach(var sample in samples)
+        var summaries=new List<object>();foreach(var sample in samples.Concat(samples.Select(StrategySampleFixtures.InKorea)))
         {
             var directory=Path.Combine(output,sample.Case);Directory.CreateDirectory(directory);var profileJson=StrategyProfileJson.Export(sample.Profile);Check(StrategyProfileJson.Export(StrategyProfileJson.Import(profileJson))==profileJson,sample.Case+": complete sample JSON imports without dropped values");File.WriteAllText(Path.Combine(directory,"profile.json"),profileJson);
             using var services=new AppServices(Path.Combine(directory,"isolated-workspace-"+Guid.NewGuid().ToString("N")),new SampleMarket(sample),credentials:MemoryCredentials(),brokerFactory:(_,_)=>throw new InvalidOperationException("Sample checks cannot connect to an account"));
@@ -41,15 +41,18 @@ internal static partial class Program
             var missing=sample.Events.Select(e=>e with{TradingSession=null,StrategyReference=null,BinSession=null,BinMetadata=null}).ToArray();Check(Replay(missing).Trades.Count==0&&!Screen(missing).Candidate,sample.Case+": unverified session/rules cannot become optimistic entries");
             var cut=sample.Events.Where(e=>(e.AvailableAt??e.ReceivedTime)<fills[0].SignalTime).ToArray();if(cut.Any(e=>e.Kind==EventKind.Trade))Check(Replay(cut).Trades.Count==0&&!Screen(cut).Candidate,sample.Case+": data before the first signal does not borrow a future entry");
             using var model=new MainViewModel(services);var window=new MainWindow{DataContext=model,Width=1440,Height=1000};window.Show();model.Strategies.ImportText(profileJson);model.Strategies.Save.Execute(null);
-            model.Query="TEST";model.Region="해외";model.SearchCommand.Execute(null);Pump(()=>!model.Busy&&model.SelectedStock?.Symbol=="TEST");model.Research.From=sample.Date.ToDateTime(TimeOnly.MinValue);model.Research.To=model.Research.From;model.Research.Run.Execute(null);Pump(()=>!model.Research.Busy);
+            model.Region=sample.Stock.Region;model.Query=sample.Stock.Symbol;model.SearchCommand.Execute(null);Pump(()=>!model.Busy&&model.SelectedStock?.Key==sample.Stock.Key);model.Research.From=sample.Date.ToDateTime(TimeOnly.MinValue);model.Research.To=model.Research.From;model.Research.Run.Execute(null);Pump(()=>!model.Research.Busy);
             Check(model.Research.Result is {} view&&view.Result.Performance.Trades==1&&view.Trades.Length==2&&view.Result.Cash==result.Cash,sample.Case+": real research command displays matching buy/sell results");
             Check(services.Store.States("desktop-run:").Count==1,sample.Case+": UI saves its reproducible completed result in the isolated history");
-            foreach(var owned in window.OwnedWindows.ToArray())owned.Close();model.ActiveTab=1;Dispatcher.UIThread.RunJobs();model.Screening.Market="S&P500";
+            foreach(var owned in window.OwnedWindows.ToArray())owned.Close();model.ActiveTab=1;Dispatcher.UIThread.RunJobs();model.Screening.Market=sample.Stock.Exchange==Exchange.KRX?"코스피":"S&P500";
             var screeningPanel=window.GetVisualDescendants().OfType<ScreeningPanel>().Single(p=>ReferenceEquals(p.DataContext,model.Screening));var dates=screeningPanel.GetVisualDescendants().OfType<CalendarDatePicker>().ToArray();dates[0].SelectedDate=sample.Date.ToDateTime(TimeOnly.MinValue);dates[1].SelectedDate=dates[0].SelectedDate;Dispatcher.UIThread.RunJobs();
             Check(model.Screening.From==dates[0].SelectedDate&&model.Screening.To==dates[1].SelectedDate&&model.Screening.From==model.Research.From,sample.Case+": visible date inputs select the actual tested period");model.Screening.TopCount=10;model.Screening.ShowAll=true;model.Screening.Start.Execute(null);Pump(()=>!model.Screening.Busy);
-            Check(model.Screening.Snapshot is{Results.Length:2} snap&&snap.FinalCandidates.Length==1&&snap.FinalCandidates[0].Symbol=="TEST"&&snap.Results.Single(r=>r.Stock.Symbol=="MISS").Status.Contains("MissingData"),sample.Case+": real screening command selects the sample and rejects a symbol with no source events");
-            var displayPrice=model.Screening.Rows.Single(r=>r.Code=="TEST");var observation=displayPrice.Observation.Price!.Value;
-            Check(displayPrice.Price.StartsWith(observation.ToString("0.########",System.Globalization.CultureInfo.InvariantCulture),StringComparison.Ordinal),sample.Case+": screening preserves the observed USD fractional price");
+            Check(model.Screening.Snapshot is{Results.Length:2} snap&&snap.FinalCandidates.Length==1&&snap.FinalCandidates[0].Key==sample.Stock.Key&&snap.Results.Single(r=>r.Stock.Key!=sample.Stock.Key).Status.Contains("MissingData"),sample.Case+": chosen-market screening selects the sample and rejects a symbol with no source events");
+            var displayPrice=model.Screening.Rows.Single(r=>r.Code==sample.Stock.Symbol);var observation=displayPrice.Observation.Price!.Value;
+            var expectedPrice=sample.Stock.Currency=="USD"?observation.ToString("0.########",System.Globalization.CultureInfo.InvariantCulture)+" USD":DisplayNumber.Price(observation)+" 원";
+            Check(displayPrice.Price==expectedPrice,sample.Case+": screening displays the selected instrument's currency and price");
+            var expectedCash=configuration.Injes is { } inje?inje.InitialCash*inje.AmountScale(sample.Stock.Currency):sample.Stock.Currency=="KRW"?configuration.BinsInitialCashKrw:configuration.BinsInitialCashUsd;
+            Check(result.Configuration.InitialCapital==expectedCash&&result.Equity.Count>0,sample.Case+": result uses the selected currency's starting cash");
             Check(model.Screening.Funnel.Count==4&&model.Screening.Status.Contains("완료"),sample.Case+": screening completes its four real engine stages");
             model.ActiveTab=1;Dispatcher.UIThread.RunJobs();AvaloniaHeadlessPlatform.ForceRenderTimerTick();using(var frame=window.CaptureRenderedFrame())frame!.Save(Path.Combine(directory,"screening.png"),Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
             File.WriteAllText(Path.Combine(directory,"backtest.json"),Serialization.Pack(result));File.WriteAllText(Path.Combine(directory,"screening.json"),Serialization.Pack(model.Screening.Snapshot));

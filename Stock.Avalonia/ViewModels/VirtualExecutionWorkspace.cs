@@ -65,7 +65,7 @@ public sealed class VirtualExecutionWorkspace:Bindable
     private void RefreshPicks(){Picks.Clear();foreach(var stock in Group?.Stocks??[])Picks.Add(new(stock,Items.Any(r=>r.Stock.Key==stock.Key),Pick));}
     private void Pick(StockItem stock,bool chosen)
     {
-        if(!Editable){RefreshPicks();return;}var old=Items.FirstOrDefault(r=>r.Stock.Key==stock.Key);if(chosen&&old==null){if(stock.Currency!="USD"){Notice?.Invoke("Inje 가상 전략은 미국주식 USD 종목을 선택하세요.");RefreshPicks();return;}var name=strategies.Selected;Items.Add(new(stock,name,strategies.Registered(name).PlannedInvestment,()=>Editable));}else if(!chosen&&old!=null)Items.Remove(old);
+        if(!Editable){RefreshPicks();return;}var old=Items.FirstOrDefault(r=>r.Stock.Key==stock.Key);if(chosen&&old==null){var name=strategies.Selected;Items.Add(new(stock,name,strategies.Registered(name).PlannedInvestment,()=>Editable));}else if(!chosen&&old!=null)Items.Remove(old);
         foreach(var pick in Picks)pick.Sync(Items.Any(r=>r.Stock.Key==pick.Stock.Key));Start.Refresh();
     }
     public void Refresh(){if((Group?.Stocks.Count??0)!=Picks.Count||Picks.Any(p=>Group?.Stocks.Any(s=>s.Key==p.Stock.Key)!=true))RefreshPicks();var states=live?.SessionStatuses()??realtime.SessionStatuses();foreach(var item in Items)item.Update(states.GetValueOrDefault(item.Stock.Key,"대기"));Changed(nameof(Editable));Changed(nameof(Status));AddCurrent.Refresh();Remove.Refresh();Start.Refresh();}

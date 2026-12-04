@@ -21,7 +21,8 @@ public sealed class InjesReplayEngine
     {
         var r=request;var definition=r.Definition.Snapshot();
         if(r.From>=r.To||r.To>DateTimeOffset.UtcNow||r.InitialCash<=0||r.ClockIntervalMilliseconds is <1 or >60000||!r.OriginalTradeEvents||!r.OriginalReceiveTimes||string.IsNullOrWhiteSpace(r.Source))throw new InvalidOperationException("원본 체결·수신시각과 유효한 기간·현금·자료 출처가 필요합니다. OHLCV를 틱으로 대체하지 않습니다.");
-        var execution=new InjesPaperExecution(r.InitialCash,definition.ExecutionPolicy);var session=new InjesSession(definition,r.Instruments,execution);
+        var currency=InjesMarkets.AccountCurrency(r.Instruments);
+        var execution=new InjesPaperExecution(r.InitialCash,definition.ExecutionPolicy,currency:currency);var session=new InjesSession(definition,r.Instruments,execution);
         session.SetEntriesEnabled(true,r.From.AddTicks(-1));var now=r.From;var interval=TimeSpan.FromMilliseconds(r.ClockIntervalMilliseconds);
         foreach(var row in r.Events.Select((e,i)=>(e,i)).OrderBy(x=>x.e.KnownAt).ThenBy(x=>x.i))
         {
@@ -59,6 +60,6 @@ public sealed class InjesReplayEngine
             closed.Count>0?closed.Average(t=>t.RealizedProfit):null,mdd,closed.Count>0?(decimal)closed.Average(t=>t.HoldingSeconds):null,slips.Length>0?slips.Average():null,
             Ratio(orders.Count(o=>o.Filled>0)),Ratio(orders.Count(o=>o.Filled>0&&(o.Filled<o.Quantity||fills.Count(f=>f.OrderId==o.Id)>1))),Ratio(orders.Count(o=>o.Remaining>0||o.State==OrderState.Cancelled)),session.Signals.Count(s=>s.SignalType==SignalType.Enter),session.Rejections);
         return new(Guid.NewGuid().ToString("N"),configurationHash,dataHash,source,"QueuePositionUnknown · 보수적 후속 체결량·지연·부분체결·취소 확인 · 호가 대기열 재현 아님",fixture,session.Definition,session.Signals,fills,orders,execution.Positions.Values.Where(p=>p.Quantity>0).ToArray(),closed.ToArray(),session.Equity,performance,
-            [fixture?"합성 검사 자료: 시장 수익성 검증 아님":"기록 가용시각순 재생", "미청산 포지션/미체결 주문은 유지하며 승리 거래에 포함하지 않음", "실제 돈 주문 없음; 미국 틱·호가·당시 기준 자료의 품질에 따른 결과"]);
+            [fixture?"합성 검사 자료: 시장 수익성 검증 아님":"기록 가용시각순 재생", "미청산 포지션/미체결 주문은 유지하며 승리 거래에 포함하지 않음", $"원본 체결·호가·당시 기준 자료 기반 · {execution.Currency} 가상 계좌"]);
     }
 }

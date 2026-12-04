@@ -47,7 +47,7 @@ public sealed class RealtimeScreeningHost:IAsyncDisposable
     {
         get
         {
-            var snapshot=stream.Snapshot();var ledger=snapshot?.Ledger;return new("Inje USD 가상 계좌",stream.Running,stream.Status,stocks.Values.Select(s=>
+            var snapshot=stream.Snapshot();var ledger=snapshot?.Ledger;return new($"Inje {ledger?.Currency ?? "가상"} 계좌",stream.Running,stream.Status,stocks.Values.Select(s=>
             {var p=ledger?.Positions.FirstOrDefault(p=>p.Instrument.Key==s.Key);var latest=snapshot?.Evaluations.FirstOrDefault(e=>e.Signal.Symbol==s.Key);return new LiveBatchRowStatus(s.Key,s.Name,request?.Name??"Inje",stream.Running,latest?.Signal.SignalReason??"자료 대기",latest?.Signal.SignalType.ToString()??"Hold",p?.Quantity??0,ledger?.Orders.Where(o=>o.Active&&o.Symbol==s.Key).Sum(o=>o.Remaining)??0,p?.Unrealized??0,"");}).ToArray());
         }
     }
@@ -56,7 +56,9 @@ public sealed class RealtimeScreeningHost:IAsyncDisposable
         token.ThrowIfCancellationRequested();if(Active||HasProtectedPositions)throw new InvalidOperationException("기존 Inje 실행/보유/미체결을 먼저 확인하세요.");
         if(value.Configuration.Bins!=null)throw new InvalidOperationException("Bin 백테스트·스크리닝은 연결되어 있습니다. 실시간 가상 주문은 원장 복원 연결 전까지 시작할 수 없습니다. Inje로 대체 실행하지 않습니다.");
         var definition=InjesPresetStore.Require(value.Configuration);
-        if(value.Stocks.Length is <1 or >20||value.Stocks.DistinctBy(s=>s.Key).Count()!=value.Stocks.Length||value.Stocks.Any(s=>s.Currency!="USD"))throw new InvalidOperationException("Inje는 중복 없는 미국 종목1~20개를 동일 전략으로 감시합니다.");
+        if(value.Stocks.Length is <1 or >20||value.Stocks.DistinctBy(s=>s.Key).Count()!=value.Stocks.Length)throw new InvalidOperationException("Inje는 중복 없는 종목 1~20개를 동일 전략으로 감시합니다.");
+        var instruments=value.Stocks.Select(s=>new Instrument(s.Symbol,s.Exchange)).ToArray();
+        InjesMarkets.AccountCurrency(instruments);
         if(value.ItemConfigurations is {} items)
         {
             if(items.Length!=value.Stocks.Length||items.Any(i=>!value.Stocks.Any(s=>s.Key==i.Stock.Key)))throw new InvalidOperationException("종목별 설정 목록을 확인하세요.");
@@ -64,13 +66,13 @@ public sealed class RealtimeScreeningHost:IAsyncDisposable
             if(items.Any(i=>Canonical(InjesPresetStore.Require(i.Configuration))!=canonical))throw new InvalidOperationException("한 실행 세션에서는 동일한 Inje 전략·파라미터만 선택하세요. 전략을 자동 혼합하지 않습니다.");
             if(items.Any(i=>i.Budget<definition.CommonParameters.OrderBudget)||items.Sum(i=>i.Budget)>value.TotalBudget)throw new InvalidOperationException("종목 예산과 전체 한도를 확인하세요.");
         }
-        if(value.TotalBudget<=0||value.DailyLossLimit<=0||value.DailyLossLimit>value.TotalBudget)throw new InvalidOperationException("USD 전체 한도와 일 손실 한도를 확인하세요.");
-        var broker=account()??throw new InvalidOperationException("MissingData: 미국 원본 틱·호가 연결이 필요합니다. 공개 일봉/현재가 폴링을 틱으로 대체하지 않습니다.");
+        if(value.TotalBudget<=0||value.DailyLossLimit<=0||value.DailyLossLimit>value.TotalBudget)throw new InvalidOperationException("전체 한도와 일 손실 한도를 확인하세요.");
+        var broker=account()??throw new InvalidOperationException("MissingData: 원본 체결·호가 연결이 필요합니다. 공개 일봉/현재가 폴링을 틱으로 대체하지 않습니다.");
         definition.InitialCash=value.TotalBudget;definition.CommonParameters.MaxDailyLossCash=Math.Min(definition.CommonParameters.MaxDailyLossCash,value.DailyLossLimit);definition.ExecutionPolicy.MaximumExposureCash=Math.Min(definition.ExecutionPolicy.MaximumExposureCash,value.TotalBudget);
-        var instruments=value.Stocks.Select(s=>new Instrument(s.Symbol,s.Exchange)).ToArray();var feed=services.LiveFeedFactory(broker,instruments,new(),message=>Progress?.Invoke(message));
+        var feed=services.LiveFeedFactory(broker,instruments,new(),message=>Progress?.Invoke(message));
         request=value;stocks.Clear();foreach(var stock in value.Stocks)stocks[stock.Key]=stock;stream.Start(definition,instruments,feed);return Task.CompletedTask;
     }
-    private static string Canonical(InjesStrategyDefinition d)=>Serialization.Pack(new{d.FamilyId,d.StrategyId,d.StrategyMode,d.CommonParameters,d.StrategyParameters,d.StandardParameters,d.EffectiveAdvancedParameters,d.ExecutionPolicy});
+    private static string Canonical(InjesStrategyDefinition d)=>Serialization.Pack(new{d.FamilyId,d.StrategyId,d.StrategyMode,d.KrwAmountScale,d.CommonParameters,d.StrategyParameters,d.StandardParameters,d.EffectiveAdvancedParameters,d.ExecutionPolicy});
     public void SetAutomatic(bool enabled)=>stream.SetEntriesEnabled(enabled);
     public void StopResearch()=>stream.StopEntries();public void Emergency(string reason="긴급중지")=>stream.Emergency();
     public RealtimeScreeningChartData ChartData(string key)
@@ -99,7 +101,7 @@ public sealed class RealtimeScreeningHost:IAsyncDisposable
     }
     public Task ResumePaper(bool assumptions,CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();var broker=account()??throw new InvalidOperationException("미국 원본 틱·호가 연결을 먼저 준비하세요.");
+        token.ThrowIfCancellationRequested();var broker=account()??throw new InvalidOperationException("원본 체결·호가 연결을 먼저 준비하세요.");
         if(stream.Session==null)throw new InvalidOperationException("보관된 Inje 원장을 먼저 복원하세요.");
         var instruments=stocks.Values.Select(s=>new Instrument(s.Symbol,s.Exchange)).ToArray();var feed=services.LiveFeedFactory(broker,instruments,new(),message=>Progress?.Invoke(message));stream.ResumeProtection(feed);return Task.CompletedTask;
     }

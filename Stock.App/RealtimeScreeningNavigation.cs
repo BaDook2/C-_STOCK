@@ -12,7 +12,7 @@ public sealed partial class WorkspaceViewModel
         token.ThrowIfCancellationRequested();var stream=injesStream??throw new InvalidOperationException("Inje 감시 세션이 없습니다.");var snapshot=stream.Snapshot()??throw new InvalidOperationException("Inje 원장이 없습니다.");
         var stock=injesTargets.FirstOrDefault(s=>s.Symbol==code)??throw new InvalidOperationException("감시 종목이 없습니다.");var bars=InjesChartBars(stock.Key);
         if(bars.Length==0)throw new InvalidOperationException("MissingData: 표시할 원본 체결이 아직 없습니다.");
-        var now=multiClock();var first=Stock.Core.Strategies.Injes.UsSessionClock.MarketDate(bars[0].OpenTime);var last=Stock.Core.Strategies.Injes.UsSessionClock.MarketDate(now);
+        var now=multiClock();var first=Stock.Core.Strategies.Bins.MarketCalendars.TradingDate(stock.Exchange,bars[0].OpenTime);var last=Stock.Core.Strategies.Bins.MarketCalendars.TradingDate(stock.Exchange,now);
         var run=OversoldScreeningRun.Start(injesTargets,Stock.Core.Strategies.Injes.InjesPresetStore.Wrap(snapshot.Definition),null,now,first,last,snapshot.Definition.StrategyName) with{Status="실시간 감시 스냅샷"};
         var journal=store.State<Stock.Core.Strategies.Injes.InjesSessionJournal>("inje-live:"+stream.RunId);
         var fills=journal?.Ledger.Fills.Where(f=>f.Instrument.Key==stock.Key).ToArray()??[];

@@ -39,8 +39,11 @@ public sealed class InjesStreamService(TradingStore store,Func<DateTimeOffset>? 
             var unresolved=store.States("inje-live:").Select(x=>Serialization.Unpack<InjesSessionJournal>(x.Json)).Where(j=>j.Ledger.Orders.Any(o=>o.Active)||j.Ledger.Positions.Any(p=>p.Quantity>0)).ToArray();
             if(unresolved.Length!=1)throw new InvalidOperationException("복원할 미청산 Inje 계좌가 없거나 여러 개입니다. 보관 원장을 먼저 확인하세요.");
             var journal=unresolved[0];if(journal.Checkpoint==null)throw new InvalidOperationException("진입 근거 checkpoint가 없습니다. 보유를 임의 인수하지 않습니다.");
-            paper=new(journal.Definition.InitialCash,journal.Definition.ExecutionPolicy);paper.Broker.Restore(journal.Ledger);
-            session=new(journal.Definition,journal.Instruments,paper,checkpoint:journal.Checkpoint);instruments=journal.Instruments;id=journal.Id;prices.Clear();
+            var currency=InjesMarkets.AccountCurrency(journal.Instruments);
+            var restoredPaper=new InjesPaperExecution(journal.Definition.InitialCash*journal.Definition.AmountScale(currency),journal.Definition.ExecutionPolicy,currency:currency);
+            restoredPaper.Broker.Restore(journal.Ledger);
+            var restoredSession=new InjesSession(journal.Definition,journal.Instruments,restoredPaper,checkpoint:journal.Checkpoint);
+            paper=restoredPaper;session=restoredSession;instruments=journal.Instruments;id=journal.Id;prices.Clear();
             SetStatus("Inje 가상 원장 복원 · 신규 매수 OFF · 보호 감시 재개 전");Persist();return journal;
         }
     }
@@ -59,7 +62,10 @@ public sealed class InjesStreamService(TradingStore store,Func<DateTimeOffset>? 
         lock(gate)
         {
             if(Running||HasUnsettled||HasSavedUnsettled)throw new InvalidOperationException("이전 Inje 가상 계좌에 보유/미체결이 남아 있습니다. 기록을 확인하고 대사해야 새 계좌를 시작할 수 있습니다.");
-            var d=definition.Snapshot();paper=new(d.InitialCash,d.ExecutionPolicy);session=new(d,instruments,paper);
+            var d=definition.Snapshot();var currency=InjesMarkets.AccountCurrency(instruments);
+            var nextPaper=new InjesPaperExecution(d.InitialCash*d.AmountScale(currency),d.ExecutionPolicy,currency:currency);
+            var nextSession=new InjesSession(d,instruments,nextPaper);
+            paper=nextPaper;session=nextSession;
             this.instruments=instruments.ToArray();id=Guid.NewGuid().ToString("N");writtenFills=writtenOrders=writtenSignals=0;stopWhenFlat=false;prices.Clear();
             stop?.Dispose();stop=new();var token=stop.Token;var local=session;SetStatus("원본 틱·호가 수신 대기 · 자동 진입 OFF");if(!Persist())throw new InvalidOperationException(StorageFailure);
             worker=Task.Run(()=>Consume(local,feed,d.ExecutionPolicy.MaximumBufferedEvents,token));

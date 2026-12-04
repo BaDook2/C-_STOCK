@@ -30,7 +30,22 @@ public sealed class LegacyParameter:Bindable
     public string Path=>inje?.Path??bin?.Path??Metadata.Key;
     public bool HasTimeUnit=>bin?.HasTimeUnit??false;
     public bool ReadOnly=>bin?.ReadOnly??false;
-    public ParameterChoice[] UnitChoices=>bin?.UnitChoices.Select(c=>new ParameterChoice(c.Value,c.Label)).ToArray()??[];
+    public ParameterChoice[] UnitChoices
+    {
+        get
+        {
+            if (bin == null) return [];
+            if (!bin.UnitChoices.Any(choice => choice.Value == "TradingDay"))
+                return bin.UnitChoices.Select(choice => new ParameterChoice(choice.Value, choice.Value == "Hour" ? "시간" : choice.Label)).ToArray();
+            return bin.UnitChoices.Select(choice => new ParameterChoice(choice.Value, choice.Value switch
+            {
+                "Second" => "초봉",
+                "Minute" => "분봉",
+                "Hour" => "시간봉",
+                _ => choice.Label
+            })).ToArray();
+        }
+    }
     private readonly OversoldConfig? configuration;
     public bool HasTimeframe=>configuration!=null&&(Metadata.Unit=="봉"||Metadata.Key=="MovingAveragePeriods");
     public ParameterChoice[] TimeframeChoices=>Metadata.Key=="MovingAveragePeriods"?[new("TradingDay","일봉"),new("Week","주봉"),new("Month","월봉")]:[new("Minute","분"),new("Hour","시간"),new("TradingDay","일봉"),new("Week","주봉"),new("Month","월봉")];
@@ -44,6 +59,35 @@ public sealed class LegacyParameter:Bindable
     public bool IsDecimal=>property.PropertyType==typeof(decimal);
     public int Scale=>Metadata.Key=="CommissionPercent"?Math.Max(3,text.Contains('.')?text.Length-text.IndexOf('.')-1:0):Math.Max(2,text.Contains('.')?text.Length-text.IndexOf('.')-1:0);
     public string Unit {get=>bin?.Unit??(IsBool?"":Metadata.Unit);set{if(bin!=null){bin.Unit=value;Changed();}}}
+    public string DisplayUnit
+    {
+        get
+        {
+            if (!IsText || HasTimeUnit) return "";
+            if (Path.EndsWith(".knownAt", StringComparison.Ordinal)) return "시차 포함";
+            if (Path.EndsWith(".from", StringComparison.Ordinal) || Path.EndsWith(".until", StringComparison.Ordinal))
+                return "YYYY-MM-DD";
+            var currency = Path.StartsWith("market.countryProfiles.krx.", StringComparison.Ordinal) ? "KRW" : "USD";
+            return Metadata.Unit switch
+            {
+                "currency" => currency,
+                "currency/share" => currency + "/주",
+                "USD" when inje != null => "기준 금액",
+                "USD/주" when inje != null => "기준 금액/주",
+                "bars" => "봉",
+                "shares" => "주",
+                "ticks" => "틱",
+                "multiple" => "배",
+                "ATR multiple" => "ATR 배",
+                "ratio" => "비율",
+                "episodes" or "entries" or "stops" => "회",
+                "positions" => "포지션",
+                "bins" => "구간",
+                "강도" => "단계 (1–5)",
+                _ => Metadata.Unit
+            };
+        }
+    }
     public string Hint=>IsBool?"":Metadata.Min is {} min?$"{Unit} {min:N0} ~ {Metadata.Max:N0}":Unit;
     public string Help=>bin?.Help??string.Join("\n",new[]{Metadata.ShortDescription,Metadata.DetailedDescription,Metadata.Min is {} min?$"허용 {min} ~ {Metadata.Max}":""}.Where(s=>!string.IsNullOrWhiteSpace(s)).Select(s=>s.Trim()).Distinct(StringComparer.Ordinal));
     public ParameterChoice[] Choices=>bin!=null?bin.Choices.Select(c=>new ParameterChoice(c.Value,c.Label)).ToArray():inje!=null?inje.Choices.Select(c=>new ParameterChoice(c.Value,c.Label)).ToArray():IsChoice?Enum.GetNames(property.PropertyType).Select(n=>new ParameterChoice(n,n switch{"ConservativeHighLow"=>"고저가 감지 · 손절 우선","CloseOnly"=>"확정 종가만","AfterEntry"=>"첫 체결 후","AfterTakeProfit1"=>"1차 익절 후",_=>n})).ToArray():[];

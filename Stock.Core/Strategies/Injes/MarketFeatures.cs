@@ -1,4 +1,5 @@
 using Stock.Core.Research;
+using Stock.Core.Strategies.Bins;
 using Stock.Core.Trading;
 
 namespace Stock.Core.Strategies.Injes;
@@ -87,7 +88,7 @@ public sealed class InjesFeatureEngine
     private SessionVolumePoint[]? indexedHistory;private Dictionary<(UsMarketPhase Phase,int Elapsed),SessionVolumePoint[]> historyIndex=[];
     public int Rejected {get;private set;} public int Duplicates {get;private set;}
     public InjesFeatureEngine(Instrument instrument,InjesExecutionPolicy policy,int[] windows)
-    {instrument.Validate();if(instrument.Currency!="USD")throw new InvalidOperationException("Inje 전략은 미국주식 USD 자료를 사용합니다.");this.instrument=instrument;this.policy=policy;durations=windows.Distinct().ToArray();ResetWindows();}
+    {instrument.Validate();this.instrument=instrument;this.policy=policy;durations=windows.Distinct().ToArray();ResetWindows();}
     private void ResetWindows(){windows.Clear();foreach(var duration in durations)windows[duration]=new(duration);quoteChanges.Clear();quoteStart=null;buffered=0;}
     public InjesAdmission Add(InjesObservation input,DateTimeOffset now)
     {
@@ -97,7 +98,7 @@ public sealed class InjesFeatureEngine
         if(e.TimeQuality!="거래소시간")return Reject("MissingData: 거래소 발생시각 품질 미확인");
         if(e.Instrument!=instrument||input.KnownAt==default||input.KnownAt>now||input.KnownAt<e.ReceivedTime||e.AvailableAt>input.KnownAt||e.ReceivedTime>now||e.ExchangeTime>e.ReceivedTime||e.ExchangeTime<lastAccepted)return Reject("MissingData: 미래·역순·잘못된 가용시각/종목");
         if((now-e.ExchangeTime).TotalMilliseconds>policy.MaximumDataAgeMilliseconds||(now-e.ReceivedTime).TotalMilliseconds>policy.MaximumDataAgeMilliseconds)return Reject("MissingData: 시세 지연");
-        if(input.Session is {} s&&(string.IsNullOrWhiteSpace(s.Id)||s.KnownAt==default||s.KnownAt>now||s.KnownAt>input.KnownAt||s.Open>=s.Close||s.MarketDate!=UsSessionClock.MarketDate(e.ExchangeTime)||e.ExchangeTime<s.Open||e.ExchangeTime>=s.Close||!Enum.IsDefined(s.Phase)||s.AllowedOrderKinds==null||s.AllowedOrderKinds.Any(k=>!Enum.IsDefined(k))))return Reject("MissingData: 세션 시점/형식");
+        if(input.Session is {} s&&(string.IsNullOrWhiteSpace(s.Id)||s.KnownAt==default||s.KnownAt>now||s.KnownAt>input.KnownAt||s.Open>=s.Close||s.MarketDate!=MarketCalendars.TradingDate(instrument.Exchange,e.ExchangeTime)||e.ExchangeTime<s.Open||e.ExchangeTime>=s.Close||!Enum.IsDefined(s.Phase)||s.AllowedOrderKinds==null||s.AllowedOrderKinds.Any(k=>!Enum.IsDefined(k))))return Reject("MissingData: 세션 시점/형식");
         if(input.Reference is {} r&&(r.KnownAt==default||r.KnownAt>now||r.KnownAt>input.KnownAt||!Enum.IsDefined(r.FundamentalRisk)||r.DailyBars==null||r.HistoricalSessionVolumes==null||r.TickSize<=0||r.MarketCap<0||r.Float<0||r.DailyTradingValue<0||r.AverageDailyTradingValue<0||r.CumulativeSessionVolume<0))return Reject("MissingData: 기준 자료 시점/위험값");
         var sessionChanged=input.Session is {} upcoming&&sessionId!=upcoming.Id;
         if(sessionChanged&&(e.ExchangeTime<input.Session!.Open||e.ExchangeTime>=input.Session.Close))return Reject("MissingData: 새 세션과 시장 발생시각 불일치");

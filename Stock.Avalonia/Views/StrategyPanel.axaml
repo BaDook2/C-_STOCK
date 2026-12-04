@@ -43,6 +43,7 @@
                             <StackPanel>
                                 <TextBlock Text="실행할 Inje 전략" Margin="0,4,0,6" />
                                 <ComboBox x:Name="InjeAlgorithm" ItemsSource="{Binding InjeChoices}" DisplayMemberBinding="{Binding Label}" SelectedValueBinding="{Binding Value}" SelectedValue="{Binding InjeId,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                                <TextBlock Text="시장과 통화는 선택한 종목을 따릅니다. 기준 금액은 미국 종목에 USD로 적용합니다. 국내 종목에는 원화 금액 배율을 곱합니다(기본 1,000배)." TextWrapping="Wrap" Margin="0,6" Foreground="#6B7684" />
                                 <ItemsControl ItemsSource="{Binding InjeGroups}" ItemTemplate="{StaticResource ParameterGroup}" />
                             </StackPanel>
                         </Expander>
@@ -57,10 +58,21 @@
                         <Expander x:Name="BinStrategyExpander" Header="파라미터" IsExpanded="False" HorizontalAlignment="Stretch">
                             <StackPanel>
                                 <TextBlock Text="Bin은 백테스트·스크리닝에 사용할 수 있습니다. 실시간 가상 주문은 중단 후 복원 기능을 연결할 때까지 시작할 수 없습니다." TextWrapping="Wrap" Foreground="#6B7684" Margin="0,8" />
+                                <TextBlock Text="스크리닝에서 고른 시장이나 개별 실행에서 고른 종목의 통화로 예산과 비용표를 적용합니다." TextWrapping="Wrap" Foreground="#6B7684" />
                                 <TextBlock Text="가상 초기 현금 · 통화별 독립 계좌" FontWeight="SemiBold" Margin="0,8" />
                                 <WrapPanel>
-                                    <StackPanel Width="280" Margin="0,0,12,0"><TextBlock Text="미국 · USD" /><TextBox Text="{Binding BinCashUsd,Mode=TwoWay}" /></StackPanel>
-                                    <StackPanel Width="280"><TextBlock Text="한국 · KRW" /><TextBox Text="{Binding BinCashKrw,Mode=TwoWay}" /></StackPanel>
+                                    <StackPanel Width="280" Margin="0,0,12,0">
+                                        <TextBlock Text="미국" />
+                                        <TextBox x:Name="BinCashUsdInput" Text="{Binding BinCashUsd,Mode=TwoWay}" AutomationProperties.Name="미국 가상 초기 현금 (USD)">
+                                            <TextBox.InnerRightContent><TextBlock Text="USD" FontSize="12" Opacity="0.85" VerticalAlignment="Center" Margin="6,0,8,0" IsHitTestVisible="False" /></TextBox.InnerRightContent>
+                                        </TextBox>
+                                    </StackPanel>
+                                    <StackPanel Width="280">
+                                        <TextBlock Text="한국" />
+                                        <TextBox x:Name="BinCashKrwInput" Text="{Binding BinCashKrw,Mode=TwoWay}" AutomationProperties.Name="한국 가상 초기 현금 (KRW)">
+                                            <TextBox.InnerRightContent><TextBlock Text="KRW" FontSize="12" Opacity="0.85" VerticalAlignment="Center" Margin="6,0,8,0" IsHitTestVisible="False" /></TextBox.InnerRightContent>
+                                        </TextBox>
+                                    </StackPanel>
                                 </WrapPanel>
                                 <ItemsControl ItemsSource="{Binding BinGroups}" ItemTemplate="{StaticResource ParameterGroup}" />
                                 <TextBlock Text="국가별 비용표는 적용 시작일·종료일·당시 확인 시각과 출처를 입력합니다. 빈 비용표·미입력 예산은 매수를 보류합니다." TextWrapping="Wrap" Foreground="#6B7684" Margin="0,12" />

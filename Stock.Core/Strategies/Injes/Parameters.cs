@@ -22,8 +22,8 @@ public sealed record ParameterDefinition(string Key,string Label,string Descript
 /// <summary>Exactly fourteen strategy inputs. Null optional limits mean disabled, never a fabricated zero.</summary>
 public sealed class InjesCommonParameters
 {
-    [InjeParameter("최소 주가","USD 가격 하한입니다.","USD",.0001,100000,StrictnessDirection.HigherIsStricter)] public decimal MinPrice {get;set;}=1;
-    [InjeParameter("최대 주가","USD 가격 상한입니다.","USD",.0001,100000,StrictnessDirection.LowerIsStricter)] public decimal MaxPrice {get;set;}=5;
+    [InjeParameter("최소 주가","선택한 종목의 통화에 적용하는 가격 하한입니다.","USD",.0001,100000,StrictnessDirection.HigherIsStricter)] public decimal MinPrice {get;set;}=1;
+    [InjeParameter("최대 주가","선택한 종목의 통화에 적용하는 가격 상한입니다.","USD",.0001,100000,StrictnessDirection.LowerIsStricter)] public decimal MaxPrice {get;set;}=5;
     [InjeParameter("최대 시가총액","비어 있으면 필터 OFF. 설정하면 해당 시점 확인 자료가 필요합니다.","USD",1,strictness:StrictnessDirection.LowerIsStricter)] public decimal? MaxMarketCap {get;set;}
     [InjeParameter("최소 일 거래대금","해당 세션에서 실제 관측한 누적 체결금액입니다. 부족한 일봉을 대체하지 않습니다.","USD",0)] public decimal MinDailyTradingValue {get;set;}=100000;
     [InjeParameter("최대 Float","비어 있으면 필터 OFF. 설정하면 유통주식수 확인 자료가 필요합니다.","주",1,strictness:StrictnessDirection.LowerIsStricter)] public decimal? MaxFloat {get;set;}
@@ -32,7 +32,7 @@ public sealed class InjesCommonParameters
     [InjeParameter("손절률","양수로 저장하며 평균가 × (1 - 값 / 100)입니다.","%",.0001,99.99,strictness:StrictnessDirection.LowerIsStricter)] public decimal StopLossPercent {get;set;}=1.5m;
     [InjeParameter("최대 보유시간","최초 확인된 실제 매수 체결 이후부터 측정합니다.","초",1,86400,strictness:StrictnessDirection.LowerIsStricter)] public int MaxHoldingSeconds {get;set;}=60;
     [InjeParameter("재진입 대기","전량 매도 체결 확인 후 대기합니다. 같은 사건 재사용 금지.","초",0,86400)] public int ReentryCooldownSeconds {get;set;}=60;
-    [InjeParameter("하루 손실 한도","미국 세션 날짜 기준 계좌 손실 한도입니다.","USD",.01,strictness:StrictnessDirection.LowerIsStricter)] public decimal MaxDailyLossCash {get;set;}=100;
+    [InjeParameter("하루 손실 한도","선택한 거래소의 거래일 기준 계좌 손실 한도입니다.","USD",.01,strictness:StrictnessDirection.LowerIsStricter)] public decimal MaxDailyLossCash {get;set;}=100;
     [InjeParameter("동시 보유 한도","미체결 최초 매수의 예약 자리도 포함합니다.","종목",1,100,strictness:StrictnessDirection.LowerIsStricter)] public int MaxConcurrentPositions {get;set;}=3;
     [InjeParameter("최대 진입 스프레드","신선한 정상 Bid/Ask가 필요합니다.","%",.0001,100)] public decimal MaxSpreadPercent {get;set;}=2;
     [InjeParameter("주문 대기 제한","만료 시 취소 요청하며 취소 확인 전 재주문하지 않습니다.","ms",1,3600000,strictness:StrictnessDirection.LowerIsStricter)] public int OrderTimeoutMilliseconds {get;set;}=3000;
@@ -86,7 +86,7 @@ public sealed class SupportZoneParameters
     [InjeParameter("고점 왼쪽 비교봉","모든 왼쪽 High보다 엄격히 큰 고점입니다.","일봉",1,1000)] public int PivotLeftBars {get;set;}=20;
     [InjeParameter("고점 오른쪽 확정봉","오른쪽 봉이 모두 완성되고 사용 가능해진 뒤만 확정합니다.","일봉",1,1000)] public int PivotRightBars {get;set;}=20;
     [InjeParameter("매물대 분석기간","일봉 OHLCV 비례 배분 근사 자료입니다.","일봉",1,2000)] public int VolumeProfileLookbackBars {get;set;}=240;
-    [InjeParameter("최소 가격 Bin 폭","USD 단위이며 제공자가 확인한 호가 단위 이상으로 맞춥니다.","USD",.0001,100)] public decimal VolumeBinSize {get;set;}=.01m;
+    [InjeParameter("최소 가격 Bin 폭","종목 통화에 맞춰 적용하며 제공자가 확인한 호가 단위에 맞춥니다.","USD",.0001,100)] public decimal VolumeBinSize {get;set;}=.01m;
     [InjeParameter("지지선 병합 거리","인접 거리와 전체 군집 폭을 함께 제한합니다.","%",0,100,strictness:StrictnessDirection.LowerIsStricter)] public decimal SupportClusterRangePercent {get;set;}=5;
     [InjeParameter("최소 독립 지지 수","매물대 내부 Bin을 여러 독립 근거로 세지 않습니다.","개",1,100)] public int MinimumSupportCount {get;set;}=2;
     [InjeParameter("지지 접근 거리","군집 하단/상단에서 허용하는 거리입니다.","%",0,100,strictness:StrictnessDirection.LowerIsStricter)] public decimal SupportDistancePercent {get;set;}=3;

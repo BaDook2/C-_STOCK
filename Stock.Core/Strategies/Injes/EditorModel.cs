@@ -11,8 +11,10 @@ public sealed class InjesEditorOptions
 {
     [InjeParameter("설정 모드","Standard는6개 강도를 실제 수치로 변환합니다. Advanced는 직접 입력한 전용 값을 사용합니다.")]
     public StrategyMode StrategyMode {get;set;}
-    [InjeParameter("초기 가상 현금","리플레이·가상 계좌의 USD 현금입니다. 실계좌 자금과 구분합니다.","USD",.01)]
+    [InjeParameter("초기 가상 현금","리플레이·가상 계좌의 기준 현금입니다. 국내 가상 계좌는 원화 배율을 적용합니다.","USD",.01)]
     public decimal InitialCash {get;set;}=10000;
+    [InjeParameter("원화 금액 배율","한국 종목의 가격·금액 기준과 가상 예산에 곱하는 배율입니다. 비우면 1,000배를 적용합니다.","배",1,1000000)]
+    public decimal? KrwAmountScale {get;set;}
 }
 public sealed class StandardParameterValue
 {
@@ -74,8 +76,8 @@ public sealed class InjesEditorModel
     public InjesEditorModel(InjesStrategyDefinition definition,decimal? initialCash=null)
     {
         this.definition=definition.Snapshot();advanced=definition.StrategyParameters.Deserialize(StrategyRegistry.Injes.Get(definition.StrategyId).ParametersType,InjesStrategyJson.Options)!;
-        Options=new(){StrategyMode=definition.StrategyMode,InitialCash=initialCash??definition.InitialCash};foreach(var (key,value) in definition.StandardParameters)standard[key]=new(){Level=value};
-        CommonFields=Fields(this.definition.CommonParameters,"commonParameters");ExecutionFields=Fields(this.definition.ExecutionPolicy,"executionPolicy").Concat(Fields(Options,"options").Where(f=>f.Path.EndsWith("InitialCash"))).ToArray();
+        Options=new(){StrategyMode=definition.StrategyMode,InitialCash=initialCash??definition.InitialCash,KrwAmountScale=definition.KrwAmountScale};foreach(var (key,value) in definition.StandardParameters)standard[key]=new(){Level=value};
+        CommonFields=Fields(this.definition.CommonParameters,"commonParameters");ExecutionFields=Fields(this.definition.ExecutionPolicy,"executionPolicy").Concat(Fields(Options,"options").Where(f=>!f.IsChoice)).ToArray();
         ModeFields=[new(Options,typeof(InjesEditorOptions).GetProperty(nameof(InjesEditorOptions.StrategyMode))!,"strategyMode",immediate:()=>{foreach(var f in StrategyFields)f.Apply();BuildStrategyFields();ModeChanged?.Invoke();})];BuildStrategyFields();
     }
     private static InjesParameterField[] Fields(object target,string path)=>InjesParameterValidation.Properties(target).Select(p=>new InjesParameterField(target,p,path+"."+p.Name)).ToArray();
@@ -87,7 +89,7 @@ public sealed class InjesEditorModel
     public InjesStrategyDefinition Apply(string name,DateTimeOffset at)
     {
         foreach(var f in CommonFields.Concat(ExecutionFields).Concat(StrategyFields))f.Apply();
-        definition.StrategyName=name;definition.StrategyMode=Options.StrategyMode;definition.InitialCash=Options.InitialCash;definition.UpdatedAt=at;
+        definition.StrategyName=name;definition.StrategyMode=Options.StrategyMode;definition.InitialCash=Options.InitialCash;definition.KrwAmountScale=Options.KrwAmountScale;definition.UpdatedAt=at;
         definition.StrategyParameters=JsonSerializer.SerializeToElement(advanced,advanced.GetType(),InjesStrategyJson.Options);definition.StandardParameters=standard.ToDictionary(x=>x.Key,x=>x.Value.Level);
         definition.RefreshEffective();definition.Validate();return definition.Snapshot();
     }

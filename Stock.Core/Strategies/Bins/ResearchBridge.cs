@@ -17,12 +17,17 @@ public static class BinsResearchBridge
     }
     public static BinsStrategyConfig Require(OversoldConfig config)
     {config.Validate();return config.Bins?.Snapshot()??throw new InvalidOperationException("Bin's Strategy 설정을 선택하세요.");}
+    private static BinsStrategyConfig ForStock(OversoldConfig config,StockItem stock)
+    {
+        var definition=Require(config);
+        return definition with { Market=definition.Market with { EnabledExchanges=[stock.Exchange] } };
+    }
     private static decimal Cash(StockItem stock,OversoldConfig config)=>stock.Currency=="KRW"?config.BinsInitialCashKrw:config.BinsInitialCashUsd;
     private static CompletedBar[] Bars(BinsMarketInput[] rows)=>rows.SelectMany(e=>e.Event.BinCompletedBars).Distinct().ToArray();
     private static HistoricalTrade[] Profile(BinsMarketInput[] rows)=>rows.SelectMany(e=>e.Event.BinProfileTrades).Distinct().ToArray();
     public static OversoldResult Run(StockItem stock,OversoldConfig config,DateOnly from,DateOnly to,BinsMarketInput[] observations,CancellationToken token)
     {
-        var definition=Require(config);if(!definition.Market.EnabledExchanges.Contains(stock.Exchange))throw new InvalidOperationException("Bin 설정에서 이 거래소를 사용하도록 선택하세요.");
+        var definition=ForStock(config,stock);
         if(observations.Length==0||!observations.Any(e=>e.Event.Kind==EventKind.Trade))throw new InvalidOperationException("MissingData: 선택 기간의 Bin 원본 체결·호가 이벤트가 없습니다. 일봉을 틱으로 변환하지 않습니다.");
         var first=observations.Min(e=>e.AvailableAt);var last=observations.Max(e=>e.AvailableAt);if(first==last)last=last.AddTicks(1);
         var cash=Cash(stock,config);var replay=new BinsReplayEngine().Run(new(definition,[new(stock.Symbol,stock.Exchange)],observations,Bars(observations),Profile(observations),first,last,new Dictionary<string,decimal>{{stock.Currency,cash}},string.Join(",",observations.Select(e=>e.Event.Source).Distinct()),ReplayPrecision.OriginalTicks,true,true,DurationSpec.Seconds(1),observations.Any(e=>e.Event.Source.Contains("SYNTHETIC",StringComparison.OrdinalIgnoreCase)||e.Event.Source.Contains("FIXTURE",StringComparison.OrdinalIgnoreCase))),token);
@@ -43,8 +48,7 @@ public static class BinsResearchBridge
     }
     public static ScreeningObservation Screen(StockItem stock,OversoldConfig config,BinsMarketInput[] observations,CancellationToken token)
     {
-        var definition=Require(config);if(observations.Length==0)return ScreeningObservation.Missing(stock,"MissingData: Bin 원본 체결·호가 자료가 없습니다.");
-        if(!definition.Market.EnabledExchanges.Contains(stock.Exchange))return ScreeningObservation.Missing(stock,"Bin 설정에서 사용하지 않는 거래소입니다.");
+        var definition=ForStock(config,stock);if(observations.Length==0)return ScreeningObservation.Missing(stock,"MissingData: Bin 원본 체결·호가 자료가 없습니다.");
         var paper=new BinsPaperExecution(stock.Currency,Cash(stock,config));var engine=new BinsStrategyEngine(definition,[new(stock.Symbol,stock.Exchange)],[paper],evaluationOnly:true);
         var rows=observations.Select((e,n)=>(At:e.AvailableAt,N:n,Input:(BinsMarketInput?)e,Bar:(CompletedBar?)null,Trade:(HistoricalTrade?)null))
             .Concat(Bars(observations).Select((b,n)=>(b.KnownAt,n,(BinsMarketInput?)null,(CompletedBar?)b,(HistoricalTrade?)null)))

@@ -14,7 +14,7 @@ public interface IStrategyFactory
     string StrategyId {get;} string Name {get;} Type ParametersType {get;}
     object Defaults(); StandardRule[] StandardRules {get;}
     object Resolve(InjesStrategyDefinition definition);
-    IStrategyRuntime Create(InjesStrategyDefinition definition);
+    IStrategyRuntime Create(InjesStrategyDefinition definition, string currency = "USD");
     int[] RequiredWindows(object effectiveParameters);
 }
 public sealed class StrategyFactory<T>(string id,string name,StandardRule[] rules,
@@ -35,7 +35,17 @@ public sealed class StrategyFactory<T>(string id,string name,StandardRule[] rule
         }
         InjesParameterValidation.Validate(value);return value;
     }
-    public IStrategyRuntime Create(InjesStrategyDefinition definition)=>create((T)Resolve(definition));
+    public IStrategyRuntime Create(InjesStrategyDefinition definition, string currency = "USD")
+    {
+        var parameters = (T)Resolve(definition);
+        if (parameters is SupportZoneParameters support)
+        {
+            var scale = definition.AmountScale(currency);
+            support.VolumeBinSize *= scale;
+            support.MaxAverageDailyTradingValue *= scale;
+        }
+        return create(parameters);
+    }
     public int[] RequiredWindows(object p)=>windows((T)p);
 }
 
@@ -72,6 +82,15 @@ public sealed class InjesStrategyDefinition
     public string StrategyId {get;set;}="momentum-pullback";
     public string StrategyName {get;set;}="Inje's Strategy · 급등주 눌림목 매매";
     public decimal InitialCash {get;set;}=10000;
+    public const decimal DefaultKrwAmountScale = 1000m;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? KrwAmountScale { get; set; }
+    public decimal AmountScale(string currency) => currency switch
+    {
+        "USD" => 1m,
+        "KRW" => KrwAmountScale ?? DefaultKrwAmountScale,
+        _ => throw new InvalidOperationException("지원하지 않는 전략 통화입니다.")
+    };
     public StrategyMode StrategyMode {get;set;}=StrategyMode.Advanced;
     public InjesCommonParameters CommonParameters {get;set;}=new();
     public JsonElement StrategyParameters {get;set;}
@@ -93,7 +112,8 @@ public sealed class InjesStrategyDefinition
     public void Validate()
     {
         if(SchemaVersion!=1||FamilyId!=InjesFamily||!Enum.IsDefined(StrategyMode)||string.IsNullOrWhiteSpace(StrategyName)||StrategyName.Length>80||StrategyName.Any(char.IsControl)||CreatedAt==default||UpdatedAt<CreatedAt||CommonParameters==null||ExecutionPolicy==null||StandardParameters==null)throw new InvalidOperationException("Inje 전략의 버전·체계·이름·모드·시각을 확인하세요.");
-        if(InitialCash<=0||InitialCash>1000000000000m)throw new InvalidOperationException("초기 가상 현금은 양의 USD 값이어야 합니다.");
+        if(InitialCash<=0||InitialCash>1000000000000m||KrwAmountScale is <1 or >1000000)
+            throw new InvalidOperationException("초기 가상 현금과 원화 금액 배율(1~1,000,000)을 확인하세요.");
         InjesParameterValidation.Validate(CommonParameters);InjesParameterValidation.Validate(ExecutionPolicy);
         var f=StrategyRegistry.Injes.Get(StrategyId);var effective=JsonSerializer.SerializeToElement(f.Resolve(this),InjesStrategyJson.Options);
         if(EffectiveAdvancedParameters.ValueKind!=JsonValueKind.Object||!JsonElement.DeepEquals(effective,EffectiveAdvancedParameters))throw new InvalidOperationException("EffectiveAdvancedParameters가 실제 실행 값과 다릅니다.");

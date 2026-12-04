@@ -25,7 +25,7 @@ public sealed partial class WorkspaceViewModel
 {
     private bool realtimeScreenMode,realtimeScreenAutoTrade,showAllRealtimeScreening;
     private RealtimeScreeningDisplayRow? selectedRealtimeScreeningRow;
-    private string realtimeScreenInfo="Inje · 원본 미국 체결·호가·당시 자료가 필요합니다. 실제 자동 주문은 잠겨 있습니다.",realtimeScreenConnection="중지";
+    private string realtimeScreenInfo="Inje · 원본 체결·호가·당시 자료가 필요합니다. 실제 자동 주문은 잠겨 있습니다.",realtimeScreenConnection="중지";
     public ObservableCollection<RealtimeScreeningDisplayRow> RealtimeScreeningRows {get;}=[];
     public bool ShowAllRealtimeScreening {get=>showAllRealtimeScreening;set{showAllRealtimeScreening=value;Changed();RefreshInjesScreen();}}
     public RealtimeScreeningDisplayRow? SelectedRealtimeScreeningRow {get=>selectedRealtimeScreeningRow;set{selectedRealtimeScreeningRow=value;Changed();}}
@@ -37,7 +37,7 @@ public sealed partial class WorkspaceViewModel
         set
         {
             if(value==realtimeScreenAutoTrade)return;
-            try{if(value&&!RealtimeMockSupported)throw new InvalidOperationException("MissingData: 미국 원본 체결·호가 공급자 연결이 필요합니다. 실제 주문은 전송하지 않습니다.");injesStream?.SetEntriesEnabled(value);realtimeScreenAutoTrade=value;Changed();}
+            try{if(value&&!RealtimeMockSupported)throw new InvalidOperationException("MissingData: 원본 체결·호가 공급자 연결이 필요합니다. 실제 주문은 전송하지 않습니다.");injesStream?.SetEntriesEnabled(value);realtimeScreenAutoTrade=value;Changed();}
             catch(InvalidOperationException error){alert(error.Message);Changed();}
         }
     }

@@ -33,7 +33,7 @@ internal static partial class Program
             editor.InjeId=id;
             foreach(var f in editor.InjeGroups.SelectMany(g=>g.Fields).Where(f=>f.Path!="strategyMode").ToArray())
             {
-                var original=f.Text;var next=Different(f);f.Text=next;var d=editor.CurrentDefinition();var packed=InjesStrategyJson.Export(d);var round=InjesStrategyJson.Import(packed);var path=f.Path=="options.InitialCash"?"initialCash":f.Path;
+                var original=f.Text;var next=Different(f);f.Text=next;var d=editor.CurrentDefinition();var packed=InjesStrategyJson.Export(d);var round=InjesStrategyJson.Import(packed);var path=f.Path switch {"options.InitialCash"=>"initialCash","options.KrwAmountScale"=>"krwAmountScale",_=>f.Path};
                 var a=Read(JsonNode.Parse(InjesStrategyJson.Export(round))!,path)?.ToString();
                 Check(f.IsBool?bool.Parse(a!)==bool.Parse(next):f.IsText&&decimal.TryParse(next,out var number)?decimal.Parse(a!,CultureInfo.InvariantCulture)==number:a==next,"edited Inje value survives JSON: "+id+"."+path);changedInje++;f.Text=original;
             }

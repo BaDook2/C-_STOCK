@@ -92,11 +92,7 @@ public sealed class BinsEditorModel
         for(int n=0;n<priority.Count;n++){var index=n;priorities.Add(new("entries.patternPriority."+n,"진입 우선순위 "+(n+1),"다섯 패턴을 중복 없이 선택합니다.","",typeof(EntryPattern),priority[n],value=>priority[index]=value));}groups.Add(new("동시 신호 우선순위",priorities.ToArray()));
         Group("sharedExit","공통 · 매도·손절·익절",typeof(CommonExitConfig));Group("sharedReentry","공통 · 재진입",typeof(CommonReentryConfig));Group("sharedRisk","공통 · 계좌 위험 한도",typeof(CommonRiskConfig));Group("quality","시세 품질·준비 자료",typeof(QualityConfig));Group("execution","주문·가상 체결",typeof(ExecutionPolicy));
         var market=new List<BinsParameterField>();var node=draft["market"]!.AsObject();market.Add(new("market.regularSessionOnly","정규장만 사용","장전·장후도 공급자의 확인 권한이 있어야 합니다.","",typeof(bool),node["regularSessionOnly"],v=>node["regularSessionOnly"]=v));
-        foreach(var exchange in Enum.GetValues<Exchange>())
-        {
-            var name=exchange.ToString();market.Add(new("market.enabledExchanges."+name,name+" 사용","감시할 거래소를 선택합니다.","",typeof(bool),JsonValue.Create(node["enabledExchanges"]!.AsArray().Any(v=>v!.GetValue<string>()==name)),v=>{var enabled=node["enabledExchanges"]!.AsArray();var old=enabled.FirstOrDefault(n=>n!.GetValue<string>()==name);if(v!.GetValue<bool>()&&old==null)enabled.Add(name);else if(!v.GetValue<bool>()&&old!=null)enabled.Remove(old);}));
-        }
-        groups.Add(new("시장·거래소",market.ToArray()));
+        groups.Add(new("거래 세션",market.ToArray()));
         foreach(var country in new[]{"krx","us"})
         {
             var path="market.countryProfiles."+country;Group(path,country=="krx"?"한국 · KRW 예산·유동성":"미국 · USD 예산·유동성",typeof(CountryProfile));

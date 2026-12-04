@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
@@ -22,12 +23,30 @@ public sealed class SettingInput:ContentControl
         }
         else
         {
-            TextBox box=new TextBox();box.Bind(TextBox.TextProperty,new Binding("Text"){Mode=BindingMode.TwoWay});editor=box;
+            var box = new TextBox();
+            box.Bind(TextBox.TextProperty, new Binding("Text") { Mode = BindingMode.TwoWay });
+            var displayUnit = parameter.DisplayUnit;
+            if (displayUnit.Length > 0)
+            {
+                box.InnerRightContent = new TextBlock
+                {
+                    Text = displayUnit,
+                    FontSize = 12,
+                    Opacity = 0.85,
+                    IsHitTestVisible = false,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                    Margin = new(6, 0, 8, 0)
+                };
+                AutomationProperties.SetName(box, $"{parameter.Label} ({displayUnit})");
+            }
+            else AutomationProperties.SetName(box, parameter.Label);
+            editor = box;
         }
         editor.IsEnabled=!parameter.ReadOnly;editor.Height=32;editor.Margin=new(0);if(editor is Avalonia.Controls.Primitives.TemplatedControl input)input.Padding=new(8,4);editor.DataContext=DataContext;
         if(parameter.HasTimeUnit)
         {
-            var unit=new ComboBox{Width=100,Height=32,Margin=new(4,0,0,0),DisplayMemberBinding=new Binding("Label"),SelectedValueBinding=new Binding("Value"),DataContext=DataContext};
+            var unit=new ComboBox{Width=116,Height=32,Margin=new(4,0,0,0),DisplayMemberBinding=new Binding("Label"),SelectedValueBinding=new Binding("Value"),DataContext=DataContext,IsEnabled=!parameter.ReadOnly};
+            AutomationProperties.SetName(unit, parameter.Label + " 단위");
             unit.Bind(ItemsControl.ItemsSourceProperty,new Binding("UnitChoices"));unit.Bind(SelectingItemsControl.SelectedValueProperty,new Binding("Unit"){Mode=BindingMode.TwoWay});
             var grid=new Grid{ColumnDefinitions=new("*,Auto")};Grid.SetColumn(unit,1);grid.Children.Add(editor);grid.Children.Add(unit);Content=grid;
         }
