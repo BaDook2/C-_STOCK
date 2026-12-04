@@ -115,7 +115,12 @@ jobs:
               assert sys.argv[3]+suffix not in now, "Existing assets are never overwritten"
           PY
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$MACOS_BUILD_TAG" -f "sha=$STOCK_SOURCE_REVISION"
+            BUILD_REF="repos/$GITHUB_REPOSITORY/git/refs/tags/$MACOS_BUILD_TAG"
+            if TAG_SOURCE="$(gh api "$BUILD_REF" --jq .object.sha 2>/dev/null)"; then
+              [[ "$TAG_SOURCE" == "$STOCK_SOURCE_REVISION" ]]
+            else
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$MACOS_BUILD_TAG" -f "sha=$STOCK_SOURCE_REVISION"
+            fi
           fi
           gh release upload "$RELEASE_TAG" "$MACOS_OUTPUT/$MACOS_NAME.dmg" "$MACOS_OUTPUT/$MACOS_NAME.zip" "$MACOS_OUTPUT/$MACOS_NAME.dmg.sha256" "$MACOS_OUTPUT/$MACOS_NAME.zip.sha256"
 
