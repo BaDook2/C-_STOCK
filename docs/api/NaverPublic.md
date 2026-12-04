@@ -1,4 +1,10 @@
-# 현재 오프라인 가격 조회 — StockViewer 포팅 (2026-11-11)
+# 현재 오프라인 국내 종목 가격 (2026-12-04)
+
+국내 개별 종목의 단건·묶음 현재가는 StockViewer와 같은 토스증권 비로그인 공개 시세를 사용한다. 공개 방문자 세션을 초기화하고 `/api/v2/stock-infos/code-or-symbol/{symbol}`에서 제품 ID, 종목 코드, KRW를 확인한 뒤 `/api/v5/stock-prices`의 `close`, `base`, `dt`, `exchange`를 사용한다. 토스가 제공한 KRX·NXT 통합값 또는 KRX 전용값을 그대로 표시한다.
+
+거래 시간은 토스 통합 달력과 종목별 NXT·KRX 시간외 지원 상태를 사용한다. 선택 종목은 1초 목표로 갱신하며, 조회 실패 시 화면의 마지막 가격과 시세 시각을 보존한다. HTTP Retry-After는 국내 단건·묶음이 공유한다. 검색과 과거 차트는 기존 네이버 자료를 사용하고, 미국 현재가는 네이버 프리·정규·애프터와 토스 데이마켓을 사용한다. 토스 국내 현재가에 들어 있지 않은 시가·고가·저가·거래대금은 채우지 않는다.
+
+# 이전 오프라인 가격 조회 — StockViewer 포팅 (2026-11-11)
 
 사용자 소유 StockViewer의 `PublicMarketData`/`UnitedStatesDayMarket` 흐름을 이 저장소의 공통 `Stock.Core.Research.PublicMarketData`로 가져왔다. 다른 저장소에 런타임 의존하거나 파일을 수정하지 않는다. 기존 공개 일봉/검색·온라인 계좌 조회·원본 전략 엔진은 보존한다.
 

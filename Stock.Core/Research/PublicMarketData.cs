@@ -43,13 +43,16 @@ public sealed partial class PublicMarketData : IPublicMarketData,IMarketOverview
     private readonly HttpClient http;
     private readonly Dictionary<string,string> industries=[];
     private readonly UnitedStatesDayMarket? dayMarket;
+    private readonly TossDomesticMarket domesticMarket;
     private readonly TimeProvider clock;
     private long retryAfterTicks;
-    public PublicMarketData(HttpMessageHandler? handler=null,HttpMessageHandler? dayMarketHandler=null,TimeProvider? clock=null)
+    public PublicMarketData(HttpMessageHandler? handler=null,HttpMessageHandler? dayMarketHandler=null,TimeProvider? clock=null,
+        HttpMessageHandler? domesticMarketHandler=null)
     {
         this.clock=clock??TimeProvider.System;
         // Supplying only a test handler must never accidentally open a second external connection.
         if(handler==null||dayMarketHandler!=null)dayMarket=new(dayMarketHandler,this.clock);
+        domesticMarket=new(domesticMarketHandler??handler,this.clock,disposeHandler:handler==null||domesticMarketHandler!=null&& !ReferenceEquals(domesticMarketHandler,handler));
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
         http=new(handler??new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(20)};
         http.DefaultRequestHeaders.UserAgent.ParseAdd("StockResearch/2.0");
@@ -191,5 +194,5 @@ public sealed partial class PublicMarketData : IPublicMarketData,IMarketOverview
     {return ParseQuote(await Json(stock.Exchange==Exchange.KRX?$"https://m.stock.naver.com/api/stock/{Uri.EscapeDataString(stock.Symbol)}/basic":$"https://api.stock.naver.com/stock/{Uri.EscapeDataString(stock.ProviderCode)}/basic",token));}
     private static MarketQuote ParseQuote(JsonElement r)
     {decimal N(string k)=>decimal.Parse(Text(r,k),NumberStyles.Number,CultureInfo.InvariantCulture);return new(Text(r,"stockName"),N("closePrice"),N("compareToPreviousClosePrice"),N("fluctuationsRatio"),DateTimeOffset.Parse(Text(r,"localTradedAt"),CultureInfo.InvariantCulture),Text(r,"marketStatus"));}
-    public void Dispose(){http.Dispose();dayMarket?.Dispose();}
+    public void Dispose(){domesticMarket.Dispose();dayMarket?.Dispose();http.Dispose();}
 }

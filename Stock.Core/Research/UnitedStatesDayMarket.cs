@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Net;
-using System.Text;
 using System.Text.Json;
 
 using Stock.Core.Trading;
@@ -13,74 +11,26 @@ public sealed record DayMarketBatch(IReadOnlyDictionary<string, CurrentMarketSna
 /// <summary>Ported from the user-owned StockViewer: read-only public US daytime quotes with a fresh anonymous visitor session.</summary>
 public sealed class UnitedStatesDayMarket : IDisposable
 {
-    private const string Api = "https://wts-api.tossinvest.com";
-    private const string Info = "https://wts-info-api.tossinvest.com";
-    private readonly HttpClient http;
-    private readonly CookieContainer cookies = new();
-    private readonly string tabId = Guid.NewGuid().ToString();
+    private readonly TossPublicSession session;
     private readonly TimeProvider clock;
     private readonly ConcurrentDictionary<string, string> symbols = new();
     private readonly ConcurrentDictionary<string, StockItem> stocks = new();
     private readonly Dictionary<string, Product> products = [];
     private readonly SemaphoreSlim gate = new(1, 1);
     private JsonElement calendar;
-    private DateTimeOffset calendarExpires, blockedUntil;
-    private bool initialized;
+    private DateTimeOffset calendarExpires;
     private sealed record Product(string? Code, bool Supported, DateTimeOffset Expires);
 
     public UnitedStatesDayMarket(HttpMessageHandler? handler = null, TimeProvider? clock = null)
     {
         this.clock = clock ?? TimeProvider.System;
-        cookies.Add(new Cookie("deviceId", "WTS-" + Guid.NewGuid().ToString("N"), "/", ".tossinvest.com") { Secure = true });
-        http = new(handler ?? new HttpClientHandler { AllowAutoRedirect = false, CookieContainer = cookies })
-        { Timeout = TimeSpan.FromSeconds(5) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("StockResearch/2.0");
-        http.DefaultRequestHeaders.Add("browser-tab-id", tabId);
-        http.DefaultRequestHeaders.CacheControl = new() { NoCache = true };
+        session = new(handler, this.clock, disposeHandler: true);
     }
 
     public void Register(StockItem stock)
     {
         if (stock.Exchange != Exchange.KRX && !string.IsNullOrWhiteSpace(stock.Symbol))
             {symbols[stock.Key] = stock.Symbol;stocks[stock.Key]=stock;}
-    }
-
-    private async Task<JsonElement> SendAsync(string url, CancellationToken cancellation, string? body = null)
-    {
-        if (clock.GetUtcNow() < blockedUntil) throw new IOException("데이마켓 요청 제한 · 재시도 대기");
-        using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, url);
-        if (body is not null)
-        {
-            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
-            if (cookies.GetCookies(new Uri(Info))["XSRF-TOKEN"] is { } csrf)
-                request.Headers.Add("X-XSRF-TOKEN", csrf.Value);
-        }
-        using var response = await http.SendAsync(request, cancellation).ConfigureAwait(false);
-        if (response.StatusCode == HttpStatusCode.TooManyRequests || !response.IsSuccessStatusCode && response.Headers.RetryAfter is not null)
-        {
-            var delay = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - clock.GetUtcNow() ?? TimeSpan.FromSeconds(30);
-            if (delay <= TimeSpan.Zero) delay = TimeSpan.FromSeconds(30);
-            blockedUntil = clock.GetUtcNow() + delay;
-            throw new IOException("데이마켓 요청 제한 · 재시도 대기");
-        }
-        if (!response.IsSuccessStatusCode)
-        {
-            if (response.StatusCode == HttpStatusCode.BadRequest) initialized = false;
-            throw new IOException($"데이마켓 연결 실패 (HTTP {(int)response.StatusCode})");
-        }
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false));
-        if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("result", out var result))
-            throw new InvalidDataException("데이마켓 응답 형식 오류");
-        return result.Clone();
-    }
-
-    private async Task InitializeAsync(CancellationToken cancellation)
-    {
-        if (initialized) return;
-        // This is the website's public visitor initialization. No existing browser
-        // cookies, account IDs, login tickets or authentication APIs are used.
-        await SendAsync(Api + "/api/v3/init?tabId=" + tabId, cancellation).ConfigureAwait(false);
-        initialized = true;
     }
 
     public static bool IsDayMarketOpen(JsonElement usCalendar, DateTimeOffset now)
@@ -124,12 +74,12 @@ public sealed class UnitedStatesDayMarket : IDisposable
     {
         if (products.TryGetValue(symbol, out var cached) && cached.Expires > clock.GetUtcNow()) return cached;
         var query = JsonSerializer.Serialize(new { query = symbol, sections = new[] { new { type = "PRODUCT" } } });
-        var results = await SendAsync(Info + "/api/v3/search-all/wts-auto-complete", cancellation, query).ConfigureAwait(false);
+        var results = await session.SendAsync(TossPublicSession.Info + "/api/v3/search-all/wts-auto-complete", cancellation, query).ConfigureAwait(false);
         var productCode = FindProduct(results, symbol);
         var supported = false;
         if (productCode is not null)
         {
-            var info = await SendAsync(Info + "/api/v2/stock-infos/" + productCode, cancellation).ConfigureAwait(false);
+            var info = await session.SendAsync(TossPublicSession.Info + "/api/v2/stock-infos/" + productCode, cancellation).ConfigureAwait(false);
             if (info.ValueKind != JsonValueKind.Object || PublicMarketData.Text(info, "code") != productCode || NormalizeSymbol(PublicMarketData.Text(info, "symbol")) != NormalizeSymbol(symbol)
                 || PublicMarketData.Text(info, "currency") != "USD") throw new InvalidDataException("데이마켓 종목 식별자가 일치하지 않습니다.");
             supported = info.TryGetProperty("daytimePriceSupported", out var daytime) && daytime.ValueKind == JsonValueKind.True;
@@ -164,10 +114,10 @@ public sealed class UnitedStatesDayMarket : IDisposable
         await gate.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
-            await InitializeAsync(cancellation).ConfigureAwait(false);
+            await session.InitializeAsync(cancellation).ConfigureAwait(false);
             if (calendar.ValueKind != JsonValueKind.Object || clock.GetUtcNow() >= calendarExpires)
             {
-                var hours = await SendAsync(Api + "/api/v2/system/trading-hours/integrated", cancellation).ConfigureAwait(false);
+                var hours = await session.SendAsync(TossPublicSession.Api + "/api/v2/system/trading-hours/integrated", cancellation).ConfigureAwait(false);
                 if (hours.ValueKind != JsonValueKind.Object || !hours.TryGetProperty("us", out calendar))
                     throw new InvalidDataException("데이마켓 거래일 정보가 없습니다.");
                 IsDayMarketOpen(calendar, clock.GetUtcNow());
@@ -187,7 +137,7 @@ public sealed class UnitedStatesDayMarket : IDisposable
                     open.Add(code); mapping[product.Code] = stocks[code];
                 }
                 catch (Exception e) when (!cancellation.IsCancellationRequested
-                    && e is IOException or InvalidDataException or HttpRequestException or JsonException or OperationCanceledException)
+                    && e is IOException or InvalidDataException or HttpRequestException or JsonException or OperationCanceledException or PublicQuoteRetryException)
                 {
                     unknown.Add(code);
                     products[symbol] = new(null, false, clock.GetUtcNow() + TimeSpan.FromSeconds(5));
@@ -195,7 +145,7 @@ public sealed class UnitedStatesDayMarket : IDisposable
             }
             if (mapping.Count > 0)
             {
-                var frame = await SendAsync(Info + "/api/v5/stock-prices?productCodes=" + string.Join(',', mapping.Keys)
+                var frame = await session.SendAsync(TossPublicSession.Info + "/api/v5/stock-prices?productCodes=" + string.Join(',', mapping.Keys)
                     + "&localizedCurrency=KRW", cancellation).ConfigureAwait(false);
                 foreach (var quote in ParsePrices(frame, mapping, clock.GetUtcNow())) quotes[quote.Stock.Key] = quote;
             }
@@ -205,5 +155,5 @@ public sealed class UnitedStatesDayMarket : IDisposable
     }
 
     private static decimal ReadNumber(JsonElement row,string key)=>decimal.TryParse(PublicMarketData.Text(row,key),NumberStyles.Number,CultureInfo.InvariantCulture,out var value)?value:throw new InvalidDataException("데이마켓 숫자 형식 오류");
-    public void Dispose() => http.Dispose();
+    public void Dispose() => session.Dispose();
 }

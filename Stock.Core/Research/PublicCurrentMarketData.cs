@@ -48,22 +48,28 @@ public sealed partial class PublicMarketData:IPublicCurrentBatchData,IFastCurren
     }
     private async Task<CurrentMarketSnapshot> ReadCurrent(StockItem stock,CancellationToken token,CurrentMarketSnapshot? previous)
     {
+        if(stock.Exchange==Exchange.KRX)
+        {
+            var domestic=await domesticMarket.GetQuotesAsync([stock],token);
+            if(domestic.Quotes.TryGetValue(stock.Key,out var current))return current;
+            throw domestic.Errors.GetValueOrDefault(stock.Key)??new InvalidOperationException(stock.Name+": 토스 공개 현재가가 없습니다.");
+        }
+
         async Task<(CurrentMarketSnapshot? Snapshot,Exception? Error)> Primary()
         {
             try
             {
-                var kind=stock.Exchange==Exchange.KRX?"domestic":"worldstock";var code=stock.Exchange==Exchange.KRX?stock.Symbol:stock.ProviderCode;
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                var root=await Json($"https://polling.finance.naver.com/api/realtime/{kind}/stock/{Uri.EscapeDataString(code)}",timeout.Token);
+                var root=await Json($"https://polling.finance.naver.com/api/realtime/worldstock/stock/{Uri.EscapeDataString(stock.ProviderCode)}",timeout.Token);
                 return(ParseRealtimeStock(stock,root,clock.GetUtcNow()),null);
             }
             catch(Exception e)when(!token.IsCancellationRequested&&e is not OutOfMemoryException){return(null,e);}
         }
         async Task<(DayMarketBatch? Batch,bool Failed)> Daytime()
         {
-            if(stock.Exchange==Exchange.KRX||dayMarket==null)return(null,false);
+            if(dayMarket==null)return(null,false);
             try{dayMarket.Register(stock);return(await dayMarket.GetQuotesAsync([stock.Key],token),false);}
-            catch(Exception e)when(!token.IsCancellationRequested&&e is HttpRequestException or IOException or JsonException or OperationCanceledException){return(null,true);}
+            catch(Exception e)when(!token.IsCancellationRequested&&e is HttpRequestException or IOException or InvalidDataException or JsonException or OperationCanceledException or PublicQuoteRetryException){return(null,true);}
         }
         var primary=Primary();var daytime=Daytime();await Task.WhenAll(primary,daytime);
         var (quote,error)=await primary;var (day,failed)=await daytime;
@@ -87,19 +93,16 @@ public sealed partial class PublicMarketData:IPublicCurrentBatchData,IFastCurren
     {
         if(stocks.Count is <1 or >20||stocks.Any(s=>s.Exchange!=Exchange.KRX)||stocks.Select(s=>s.Key).Distinct().Count()!=stocks.Count)
             throw new InvalidOperationException("공개 시세 일괄 조회는 중복 없는 국내 종목 1~20개를 사용하세요.");
-        var codes=string.Join(',',stocks.Select(s=>Uri.EscapeDataString(s.Symbol)));
-        var root=await Json("https://polling.finance.naver.com/api/realtime/domestic/stock/"+codes,token);
-        var received=clock.GetUtcNow();
-        var snapshots=new List<CurrentMarketSnapshot>();
-        foreach(var stock in stocks)
-            try{snapshots.Add(ParseRealtimeStock(stock,root,received));}
-            catch(InvalidOperationException){ /* A missing symbol must not hide the other quotes in this response. */ }
-        if(snapshots.Count==0)throw new InvalidOperationException("공개 현재가 응답에 요청한 종목이 없습니다.");
-        return snapshots.ToArray();
+        var result=await domesticMarket.GetQuotesAsync(stocks,token);
+        var snapshots=stocks.Where(s=>result.Quotes.ContainsKey(s.Key)).Select(s=>result.Quotes[s.Key]).ToArray();
+        if(snapshots.Length==0)
+            throw result.Errors.Values.OfType<PublicQuoteRetryException>().FirstOrDefault()
+                ?? result.Errors.Values.FirstOrDefault()??new InvalidOperationException("토스 공개 현재가 응답에 요청한 종목이 없습니다.");
+        return snapshots;
     }
     /// <summary>Visible real-time screening polls at most one 20-symbol request per second; failures retain the public HTTP cooldown.</summary>
-    public async Task<CurrentMarketSnapshot[]> CurrentBatchFast(IReadOnlyList<StockItem> stocks,CancellationToken token)
-        =>(await CurrentBatch(stocks,token)).Select(s=>s with{PollInterval=ForegroundPollInterval}).ToArray();
+    public Task<CurrentMarketSnapshot[]> CurrentBatchFast(IReadOnlyList<StockItem> stocks,CancellationToken token)
+        =>CurrentBatch(stocks,token);
     private static decimal? Number(string value)=>decimal.TryParse(value,NumberStyles.Number,CultureInfo.InvariantCulture,out var n)?n:null;
     /// <summary>StockViewer와 같은 공개 폴링 응답. 서버 관측과 거래소 체결시각을 구분한다.</summary>
     public static CurrentMarketSnapshot ParseRealtimeStock(StockItem stock,JsonElement root,DateTimeOffset received)

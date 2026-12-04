@@ -77,12 +77,13 @@ internal static partial class Program
         }
         var limited=new NaverQuoteHttp{Limited=true};using(var data=new PublicMarketData(limited,clock:clock))
         {
-            for(int i=0;i<2;i++){try{data.Current(QuoteSamsung,CancellationToken.None).GetAwaiter().GetResult();}catch(PublicQuoteRetryException){}}
-            Check(limited.Calls==1,"public Retry-After blocks duplicate requests across repeated reads");
+            for(int i=0;i<2;i++){try{data.Current(QuoteApple,CancellationToken.None).GetAwaiter().GetResult();}catch(PublicQuoteRetryException){}}
+            Check(limited.Calls==1,"US Naver Retry-After blocks duplicate requests across repeated reads");
         }
         var held=new ViewerDayHttp(clock){Hold=new(TaskCreationOptions.RunContinuationsAsynchronously)};clock.Now=DateTimeOffset.Parse("2026-11-10T02:30:00Z");using(var data=new PublicMarketData(new NaverQuoteHttp(),held,clock))using(var cancel=new CancellationTokenSource())
         {
             var pending=data.Current(QuoteApple,cancel.Token);Pump(()=>held.Started.Task.IsCompleted);cancel.Cancel();Pump(()=>pending.IsCompleted);bool cancelled=false;try{pending.GetAwaiter().GetResult();}catch(OperationCanceledException){cancelled=true;}Check(cancelled,"switch/cancel interrupts pending daytime HTTP without publishing a late quote");
         }
+        DomesticTossChecks();
     }
 }
