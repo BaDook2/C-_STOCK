@@ -7,3 +7,5 @@ Stock.Core/Research의 TossDomesticMarket, TossPublicSession 및 PublicCurrentMa
 기아99,900원·카카오30,950원을 11:51 KST에 5회씩 비교해 두 앱 값이 모두 일치했다. 합성 가격26/전체 Avalonia1017/manifest107 검증, Avalonia/WPF 교차 빌드 경고0/오류0. 격리 Mac 시작과 실제 공개 차트·현재가를 확인했다. 최종 /Applications/Stock Development.app은 local-toss-domestic-20261204 표시 버전0.1.19다. 설치 경로에서도 삼성전자/SK하이닉스 토스 표시를 확인했다. 구 앱은 ~/Library/Application Support/Stock App Backups.noindex/2026-12-04-toss-domestic/Stock-before-toss-domestic.saved-app에 있다.
 
 정본 docs/verification/Offline-Price-Comparison-2026-12-04.md. 실제 비교/설치 결과는 ../work/public-price-comparison-kia-kakao-toss-20261204.json, ../work/toss-stock-install-20261204.json이다. GitHub 릴리즈 v0.1.19은 이전 빌드로 유지했다. 사용자 데이터와 계좌에는 접근하지 않았다. 주간 잔여15% 보존 조건은 다음 작업에도 적용한다.
+
+사용자 요청으로 v0.1.20 Windows·Apple Silicon을 게시했다. 앱 소스와 두 태그 b1fe041265fa70fcc88d304321330495f42c2db7, Windows 47256644792 / Mac 47258039961 성공. Windows·Mac 배포 실행과 토스 현재가, 배포 파일 8개 및 이전 릴리즈 자산 대조 완료. 비공개 저장소의 인증 태그 체크아웃과 태그 생성 권한 문제는 워크플로 수정 및 동일 소스 태그 사전 생성으로 처리했다. 검증 정본 docs/verification/Release-v0.1.20.md.

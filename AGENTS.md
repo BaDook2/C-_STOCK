@@ -10,7 +10,7 @@
 
 ## 최신 로컬 변경 — 2026-12-04
 
-- 오프라인 국내 개별 종목 현재가는 StockViewer와 같은 토스 공개 통합 시세로 변경했다. 단건과 묶음을 함께 검증했다. Mac 개발 앱에 반영했고 공개 v0.1.19는 이전 빌드다. 정본 docs/verification/Offline-Price-Comparison-2026-12-04.md. 아래 11월 가격·설치 설명은 이전 이력이다.
+- 오프라인 국내 개별 종목 현재가는 StockViewer와 같은 토스 공개 통합 시세로 변경했다. 단건과 묶음을 함께 검증했다. Mac 개발 앱과 GitHub v0.1.20 Windows·Apple Silicon에 반영했다. 배포 완료 정본 docs/verification/Release-v0.1.20.md. 정본 docs/verification/Offline-Price-Comparison-2026-12-04.md. 아래 11월 가격·설치 설명은 이전 이력이다.
 
 ## 이번 로컬 변경의 우선 조건 — 2026-11-11
 
