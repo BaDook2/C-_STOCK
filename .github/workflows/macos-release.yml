@@ -53,9 +53,12 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then MACOS_BUILD_TAG="$REQUESTED_BUILD_TAG"; fi
           [[ "$MACOS_BUILD_TAG" =~ ^macos-(v[0-9]+\.[0-9]+\.[0-9]+)-r[0-9]+$ ]]
           RELEASE_TAG="${BASH_REMATCH[1]}"
-          git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          # The repository can be private and checkout does not persist credentials.
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
           SOURCE_COMMIT="$(git rev-parse "$RELEASE_TAG^{commit}")"
-          git diff --exit-code "$SOURCE_COMMIT" HEAD -- Stock.Core Stock.Avalonia
+          # Build the published Windows source even when a workflow-only fix is dispatched from main.
+          git checkout --detach "$SOURCE_COMMIT"
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_COMMIT" ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$RUNNER_TEMP/release-before.json"
           python3 - "$RUNNER_TEMP/release-before.json" <<'PY'
           import json, sys
@@ -112,7 +115,7 @@ jobs:
               assert sys.argv[3]+suffix not in now, "Existing assets are never overwritten"
           PY
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$MACOS_BUILD_TAG" -f "sha=$GITHUB_SHA"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$MACOS_BUILD_TAG" -f "sha=$STOCK_SOURCE_REVISION"
           fi
           gh release upload "$RELEASE_TAG" "$MACOS_OUTPUT/$MACOS_NAME.dmg" "$MACOS_OUTPUT/$MACOS_NAME.zip" "$MACOS_OUTPUT/$MACOS_NAME.dmg.sha256" "$MACOS_OUTPUT/$MACOS_NAME.zip.sha256"
 
