@@ -39,7 +39,13 @@ public sealed partial class WorkspaceViewModel
         var definition=InjesPresetStore.Require(LoadMultiOversoldPreset(SelectedOversoldPreset!));
         StockItem[] targets;
         if(ScreenWatchlist)targets=SelectedScreeningStocks().ToArray();
-        else{if(Catalog.Count==0||catalogRegion!=ScreeningMarketSelection)await LoadCatalog();targets=Catalog.Where(s=>MatchesScreeningMarket(s)&&(Sector=="전체"||s.Sector==Sector)).DistinctBy(s=>s.Key).ToArray();}
+        else
+        {
+            if(!IsForeignScreening&&ScreeningSize==ScreeningRange.All)
+                throw new InvalidOperationException("‘모두’는 일반 스크리닝에서 사용할 수 있습니다. 실시간 감시는 관심종목 등으로 20개 이하를 선택하세요.");
+            if(Catalog.Count==0||catalogRegion!=ScreeningMarketSelection||(!IsForeignScreening&&catalogSize!=ScreeningSize))await LoadCatalog();
+            targets=Catalog.Where(s=>MatchesScreeningMarket(s)&&(Sector=="전체"||s.Sector==Sector)).DistinctBy(s=>s.Key).ToArray();
+        }
         var resumed=StartInjes(definition,targets);if(!resumed)InjesStream.SetEntriesEnabled(RealtimeAutoTrade);
     }
     private bool StartInjes(InjesStrategyDefinition definition,StockItem[] targets)

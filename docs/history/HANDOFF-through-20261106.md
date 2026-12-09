@@ -44,7 +44,7 @@
 
 상단 라디오는 `오프라인`/`온라인`이다. `LiveDailyWorkspace`의 사용자 선택 종목 펌프만 `IFastCurrentMarketData`를 사용한다. `PublicMarketData.CurrentFast`는 장중 2초 별도 캐시를 사용하고, 일반 `Current`/20종목 `CurrentBatch`/온라인 브로커 경로는 기존 제공처 간격을 유지한다. 공개 조회 실패 시 쿨다운 동안 오래된 캐시를 새 성공 응답으로 돌려주지 않으며 펌프의 지수 백오프가 적용된다. 장 마감/휴장에는 제공처 간격을 따른다.
 
-네이버 삼성전자 공개 응답은 2026-11-05 11:13:52/54/56/58 KST에 2초마다 새 서버 시각을 보였고 가격도 변했다. 실제 앱의 공개 펌프는 11:19:27/29/31 KST에 2초 간격으로 수신했다. 제공처의 `pollingInterval=7000`은 그대로 기록하며 2초 반복 조회가 항상 새 원본 체결을 보장하지는 않는다. 시세 관련 119개, 전체 화면 UI smoke 416개, Release 빌드 경고0/오류0, 게시 EXE smoke 종료0/Success/NoBrokerCalls=true다.
+삼성전자 당시 시세 응답은 2026-11-05 11:13:52/54/56/58 KST에 2초마다 새 서버 시각을 보였고 가격도 변했다. 실제 앱의 공개 펌프는 11:19:27/29/31 KST에 2초 간격으로 수신했다. 제공처의 `pollingInterval=7000`은 그대로 기록하며 2초 반복 조회가 항상 새 원본 체결을 보장하지는 않는다. 시세 관련 119개, 전체 화면 UI smoke 416개, Release 빌드 경고0/오류0, 게시 EXE smoke 종료0/Success/NoBrokerCalls=true다.
 
 루트/release `Stock.exe`는 80,800,358 bytes / SHA256 `B56700F38D725A1110523BB0509B8CC6C4EAD7A47491D26E2B616D79A31EC088`로 일치한다. 직전 v0.1.8 공개 CI EXE는 `artifacts/Stock-before-2second-quote-E96E32BD.exe`로 보존했다. 소스는 로컬 작업트리 변경 상태이고 GitHub Release v0.1.8은 이전 버전이다. 실제 주문 없음.
 
@@ -60,7 +60,7 @@
 
 # 이전 상태 — 2026-11-05 StockViewer 공개시세 비교·오프라인 실시간 스크리닝·키움 연결
 
-StockViewer의 국내/미국 공개 폴링 경로를 STOCK `PublicMarketData` 현재가에 적용했다. 미국 애플은 키 없이 검색·Yahoo 일봉(1,255개)·네이버 공개 현재가가 성공했으며 시세 pollingInterval은 7초다. 삼성전자 장마감 응답은 70초다. 국내 최대 20종목을 한 요청으로 조회한다. 공급자 갱신 간격을 존중하므로 장중에도 무조건 5초나 무지연을 보장하지 않는다.
+StockViewer의 국내/미국 공개 폴링 경로를 STOCK `PublicMarketData` 현재가에 적용했다. 미국 애플은 키 없이 검색·Yahoo 일봉(1,255개)·당시 제공처의 현재가가 성공했으며 시세 pollingInterval은 7초다. 삼성전자 장마감 응답은 70초다. 국내 최대 20종목을 한 요청으로 조회한다. 공급자 갱신 간격을 존중하므로 장중에도 무조건 5초나 무지연을 보장하지 않는다.
 
 오프라인 `실시간 스크리닝 시작`은 공개 완성 분봉/시간봉과 현재가로 기존 OversoldLiveStrategy 연구 신호를 감시한다. 관심그룹·시장·분야 선택은 기존 흐름을 사용한다. 공개 관측은 실제 틱/호가가 아니므로 이 화면은 신호만 표시하고 자동매매 체크는 비활성화한다. 20종목 현재가 묶음, 4종목 분봉 준비, 500ms 화면 갱신, 장 마감 신호 보류, 날짜 변경 시 재준비 중지를 구현했다. 가짜 공급자 WPF 통합 검사와 Core 연구 경계를 검증했으며 실제 장중 신호는 장 마감 후라 미검증이다.
 
@@ -292,7 +292,7 @@ Release 빌드 경고0/오류0, 현재가99, 대상 WPF193, 전체 WPF305, 전�
 
 기존 `OversoldBacktest`가 `HistoricalFacts.MarketSessions`가 비어 있으면 완성 일봉이 있어도 즉시 끝나 판단/전이가 모두 0이던 문제를 수정했다. 실제 완성 일봉 날짜에서만 KRX 세션을 파생한다. 엄격 기본 전략은 과거 상태·위험·실제 거래대금 누락을 계속 차단한다. 별도 `UsePriceOnlyBacktest`는 검증 프리셋만 사용하며 실시간 주문/스크리닝 우회가 아니다.
 
-일반 전략 목록에 `백테스트 검증 1 · 1일 보유`, `2 · 초단기 익절`, `3 · 지지이탈`을 동명 전략이 없을 때 자동 저장한다. 삼성전자 네이버 공개 일봉 1,500개(2020-08-26~2026-10-13)로 각각 MaxHoldingDays, TP1, SupportBreak를 확인했다. 보고서: `artifacts/samsung-oversold-verification-final/samsung-oversold-verification.json`.
+일반 전략 목록에 `백테스트 검증 1 · 1일 보유`, `2 · 초단기 익절`, `3 · 지지이탈`을 동명 전략이 없을 때 자동 저장한다. 삼성전자 당시 제공처의 일봉 1,500개(2020-08-26~2026-10-13)로 각각 MaxHoldingDays, TP1, SupportBreak를 확인했다. 보고서: `artifacts/samsung-oversold-verification-final/samsung-oversold-verification.json`.
 
 종목/차트와 스크리닝 팝업은 `IOversoldBacktestService` 하나를 공유한다. 스크리닝 후보 더블클릭/백테스트 보기는 같은 `OpenScreeningStock` 경로이며, 팝업에 실행 당시 snapshot, 일봉 성과, 거래표, ▲/▼, Support Zone, 상세, 이전/다음, 취소, 조건 해시 cache를 연결했다. 지정 틱/분/시는 현재 일봉 체결 엔진의 범위 밖이므로 검증 봉과 저장 체결만 보여주며 가짜 체결을 만들지 않는다.
 

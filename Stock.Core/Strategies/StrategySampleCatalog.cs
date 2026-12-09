@@ -5,7 +5,7 @@ namespace Stock.Core.Strategies;
 /// <summary>Public synthetic-validation presets bundled with the app; installs once without replacing user profiles or selecting a strategy.</summary>
 public static class StrategySampleCatalog
 {
-    private const string InstalledKey="strategy-samples-installed-v1";
+    internal const string InstalledKey="strategy-samples-installed-v1";
     private static readonly string[] Cases=["momentum-pullback","quote-scalping","crash-rebound","support-zone","DowntrendRebound","UptrendBreakout","UptrendPullback","RangeLowerBounce","RangeUpperBreakout"];
     public static StrategyProfile[] All()=>Cases.Select(id=>
     {

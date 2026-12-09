@@ -2,54 +2,69 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
+using Avalonia.Layout;
+
 namespace Stock.Desktop;
 
-/// <summary>Instantiate only the active editor. Hidden empty ComboBoxes must never write null into numeric parameter text.</summary>
-public sealed class SettingInput:ContentControl
+/// <summary>Creates only the active editor and places a fixed unit or unit selector beside it.</summary>
+public sealed class SettingInput : ContentControl
 {
     public SettingInput(){DataContextChanged+=(_,_)=>BuildEditor();}
+
     private void BuildEditor()
     {
-        if(DataContext is not LegacyParameter){Content=null;return;}
-        var parameter=(LegacyParameter)DataContext;var flags=(parameter.IsBool,parameter.IsChoice);
+        if(DataContext is not LegacyParameter parameter){Content=null;return;}
         Control editor;
-        if(flags.Item1)
+        Control? suffix=null;
+        if(parameter.IsBool)
         {
-            var check=new CheckBox{Content="사용"};check.Bind(CheckBox.IsCheckedProperty,new Binding("BoolValue"){Mode=BindingMode.TwoWay});editor=check;
+            var check=new CheckBox{Content="사용"};
+            check.Bind(CheckBox.IsCheckedProperty,new Binding(nameof(LegacyParameter.BoolValue)){Mode=BindingMode.TwoWay});
+            editor=check;
         }
-        else if(flags.Item2)
+        else if(parameter.IsChoice)
         {
-            var combo=new ComboBox{HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Stretch,DisplayMemberBinding=new Binding("Label"),SelectedValueBinding=new Binding("Value")};combo.Bind(ItemsControl.ItemsSourceProperty,new Binding("Choices"));combo.Bind(SelectingItemsControl.SelectedValueProperty,new Binding("Text"){Mode=BindingMode.TwoWay});editor=combo;
+            var combo=new StockComboBox{HorizontalAlignment=HorizontalAlignment.Stretch,
+                DisplayMemberBinding=new Binding("Label"),SelectedValueBinding=new Binding("Value")};
+            combo.Bind(ItemsControl.ItemsSourceProperty,new Binding(nameof(LegacyParameter.Choices)));
+            combo.Bind(SelectingItemsControl.SelectedValueProperty,new Binding(nameof(LegacyParameter.Text)){Mode=BindingMode.TwoWay});
+            editor=combo;
         }
         else
         {
-            var box = new TextBox();
-            box.Bind(TextBox.TextProperty, new Binding("Text") { Mode = BindingMode.TwoWay });
-            var displayUnit = parameter.DisplayUnit;
-            if (displayUnit.Length > 0)
-            {
-                box.InnerRightContent = new TextBlock
-                {
-                    Text = displayUnit,
-                    FontSize = 12,
-                    Opacity = 0.85,
-                    IsHitTestVisible = false,
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                    Margin = new(6, 0, 8, 0)
-                };
-                AutomationProperties.SetName(box, $"{parameter.Label} ({displayUnit})");
-            }
-            else AutomationProperties.SetName(box, parameter.Label);
-            editor = box;
+            var box=new TextBox();
+            box.Bind(TextBox.TextProperty,new Binding(nameof(LegacyParameter.InputText)){Mode=BindingMode.TwoWay});
+            box.LostFocus+=(_,_)=>parameter.NormalizeNumber();
+            var displayUnit=parameter.DisplayUnit;
+            if(displayUnit.Length>0)
+                suffix=new TextBlock{Text=displayUnit,FontSize=12,Opacity=.85,IsHitTestVisible=false,
+                    VerticalAlignment=VerticalAlignment.Center,Margin=new(6,0,0,0)};
+            AutomationProperties.SetName(box,displayUnit.Length>0?$"{parameter.Label} ({displayUnit})":parameter.Label);
+            editor=box;
         }
-        editor.IsEnabled=!parameter.ReadOnly;editor.Height=32;editor.Margin=new(0);if(editor is Avalonia.Controls.Primitives.TemplatedControl input)input.Padding=new(8,4);editor.DataContext=DataContext;
+
+        editor.IsEnabled=!parameter.ReadOnly;editor.Height=32;editor.Margin=new(0);
+        if(editor is TemplatedControl input)input.Padding=new(8,4);
+        editor.DataContext=DataContext;
+
         if(parameter.HasTimeUnit)
         {
-            var unit=new ComboBox{Width=116,Height=32,Margin=new(4,0,0,0),DisplayMemberBinding=new Binding("Label"),SelectedValueBinding=new Binding("Value"),DataContext=DataContext,IsEnabled=!parameter.ReadOnly};
-            AutomationProperties.SetName(unit, parameter.Label + " 단위");
-            unit.Bind(ItemsControl.ItemsSourceProperty,new Binding("UnitChoices"));unit.Bind(SelectingItemsControl.SelectedValueProperty,new Binding("Unit"){Mode=BindingMode.TwoWay});
-            var grid=new Grid{ColumnDefinitions=new("*,Auto")};Grid.SetColumn(unit,1);grid.Children.Add(editor);grid.Children.Add(unit);Content=grid;
+            var unit=new StockComboBox{Width=116,Height=32,Margin=new(4,0,0,0),
+                DisplayMemberBinding=new Binding("Label"),SelectedValueBinding=new Binding("Value"),DataContext=DataContext};
+            AutomationProperties.SetName(unit,parameter.Label+" 단위");
+            unit.Bind(ItemsControl.ItemsSourceProperty,new Binding(nameof(LegacyParameter.UnitChoices)));
+            unit.Bind(SelectingItemsControl.SelectedValueProperty,new Binding(nameof(LegacyParameter.Unit)){Mode=BindingMode.TwoWay});
+            if(suffix is {} scale)
+            {
+                var pair=new StackPanel{Orientation=Orientation.Horizontal};
+                pair.Children.Add(scale);pair.Children.Add(unit);
+                suffix=pair;
+            }
+            else suffix=unit;
         }
-        else Content=editor;
+
+        if(suffix==null){Content=editor;return;}
+        var grid=new Grid{ColumnDefinitions=new("*,Auto"),IsEnabled=!parameter.ReadOnly};
+        Grid.SetColumn(suffix,1);grid.Children.Add(editor);grid.Children.Add(suffix);Content=grid;
     }
 }

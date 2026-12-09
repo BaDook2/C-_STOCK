@@ -29,7 +29,7 @@
 - [x] 공개 EXE·sha를 직접 다운로드해 파일 해시/체크섬/GitHub API digest 일치를 확인했다. 루트/release Stock.exe도 공개 빌드와 일치시켰다: **80,833,343 bytes**, SHA256 `9D61F93DD4622590BD479969C7B34FF46339974924E5BB816A2A55E9ADF1CF52`, ProductVersion `1.0.0+263c8895a5c7237e534b43a74c64978116ac3774`. 이전 로컬은 `artifacts/Stock-local-before-release019-B56700F3.exe` 보존. Release: https://github.com/BaDook2/C-_STOCK/releases/tag/v0.1.9
 
 ## 현재 작업 2026-11-05 — 선택 종목 공개시세 2초 조회·상단 모드 이름 [x]
-- [x] 장중 네이버 공개 응답을 2초 간격으로 읽어 서버 시각 11:13:52/54/56/58과 가격 변경을 확인했다. 선택 종목 화면만 별도 2초 캐시/펌프로 갱신하고, 다종목 감시·온라인 조회 주기는 유지한다. 실제 펌프에서 11:19:27/29/31 KST 세 응답과 가격 변경을 확인했다. 공개 원본 체결이 2초마다 보장되는 것은 아니다.
+- [x] 장중 당시 제공처의 응답을 2초 간격으로 읽어 서버 시각 11:13:52/54/56/58과 가격 변경을 확인했다. 선택 종목 화면만 별도 2초 캐시/펌프로 갱신하고, 다종목 감시·온라인 조회 주기는 유지한다. 실제 펌프에서 11:19:27/29/31 KST 세 응답과 가격 변경을 확인했다. 공개 원본 체결이 2초마다 보장되는 것은 아니다.
 - [x] 상단 모드 라디오를 `오프라인` / `온라인`으로 변경하고 README·화면/API/아키텍처 문서를 갱신했다.
 - [x] 현재가 관련 119개, 전체 화면 UI smoke 416개, Release 빌드 경고0/오류0, 게시 EXE smoke `Success/NoBrokerCalls=true`를 확인했다. 루트/release `Stock.exe` 80,800,358 bytes / SHA256 `B56700F38D725A1110523BB0509B8CC6C4EAD7A47491D26E2B616D79A31EC088`로 일치한다. 이전 v0.1.8 공개 EXE는 `artifacts/Stock-before-2second-quote-E96E32BD.exe`에 보존했다. GitHub Release v0.1.8은 이전 버전이며 이번 변경은 로컬 작업트리에만 있다. 실계좌 주문 없음.
 
@@ -49,7 +49,7 @@
 - [x] 최종 코드 UI 재검사 413개, 전체 회귀 1,127개, Release 빌드 경고0/오류0, 게시 EXE smoke `Success/NoBrokerCalls=true`를 확인했다. 루트/release `Stock.exe`는 80,800,470 bytes / SHA256 `2B787E54100F06D92897224FBDF17015141DCAF57F24E0CC3FAACD1B915EF49B`로 일치한다. 직전 파일은 `artifacts/Stock-before-final-offline-screening-AB0F00D2.exe`에 보존했다. 장 마감 후라 실제 장중 공개 스크리닝 신호 및 키움 해외 계좌 권한은 확인하지 못했다. 실주문 없음. GitHub Release v0.1.6은 이번 로컬 변경 전 버전이다.
 
 ## 현재 작업 2026-11-04 — 공개시세 실시간 가상매매·시세 경로·Release [x]
-- [x] 네이버 KRX 공개 현재가와 공개 1분봉 준비자료로 오프라인 가상 전략 실행을 연결했다. 모의 전용 facts/거래대금 추정과 공개시세 모의 체결 표식을 기록하고 실계좌 plan에서 거부한다. 팝업에 분/시간과 숫자 선택을 추가해 저장한다.
+- [x] KRX 현재가와 공개 1분봉 준비자료로 오프라인 가상 전략 실행을 연결했다. 모의 전용 facts/거래대금 추정과 공개시세 모의 체결 표식을 기록하고 실계좌 plan에서 거부한다. 팝업에 분/시간과 숫자 선택을 추가해 저장한다.
 - [x] 공개 응답 pollingInterval(확인값 7,000ms)을 존중하고 새 응답을 즉시 UI에 반영한다. 종목별 cache 경계 때문에 같은 응답을 재사용하고 다시 7초 대기하던 경우도 보완했다. 온라인은 연결 증권사 REST/지원 피드만 사용한다.
 - [x] 전체 회귀 1,115개, 최종 공개 모의 9개/다량 WPF 31개, Release 빌드 경고0/오류0, 게시 EXE smoke 종료0 및 Success/NoBrokerCalls=true. 실제 앱에서 삼성전자 공개시세 7초 갱신, 오프라인 기본 전략 시작·감시 유지·전체 중지를 확인했다. 실주문 없음.
 - [x] 루트 및 release/Stock.exe 80,792,718 bytes / SHA256 `64BAE6A3A3B0184F249D711033C53A89CB8432715EE6F5F636880B7FFAFA4DB3`로 교체했다. 이전 루트는 artifacts/Stock-before-public-paper-869920F7.exe 보존. 기존 실시간 스크리닝/재실행 수정도 이번 게시본에 포함한다.
@@ -635,7 +635,7 @@ AGENTS/TASKS 재확인. 앞선 사용범위7/51/0 완료본 유지. 새 작업�
 - [~] 현재 후보 평가를 과거 시점 필수자료 정책과 분리. OHLCV 조건·반등 warmup 계산, 미확인 상태/거래대금/위험 명시, 자동주문 신호와 구분. 과거백테스트 엄격검증 유지.
 - [~] 선택 종목 시세 단일 루프 및 1초 UI 갱신, 제공처 pollingInterval/실제 체결 재사용, 당일봉 미완성 분리, stale 응답/취소/backoff/팬줌 보존.
 - [ ] FakeClock/provider·WPF·전체 회귀, 문서, 단독 EXE/native 검사 및 루트 Stock.exe 배포.
-- 확인: 네이버 공개 polling 응답에 pollingInterval=7000ms가 있음. 공개 API를 1초마다 호출하지 않고 공급자 간격을 준수하며 UI는 1초 갱신. 실제키/주문/초기화 및 거부된 자동주문 경로 변경 없음.
+- 확인: 당시 제공처의 polling 응답에 pollingInterval=7000ms가 있음. 공개 API를 1초마다 호출하지 않고 공급자 간격을 준수하며 UI는 1초 갱신. 실제키/주문/초기화 및 거부된 자동주문 경로 변경 없음.
 
 
 ## 2026-10-10 계정 전환 인수인계

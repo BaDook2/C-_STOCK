@@ -58,13 +58,13 @@ public sealed partial class WorkspaceViewModel : Observable,IDisposable
     public string[] Regions {get;}=["전체","국내","해외"];
     public string[] ScreeningMarkets {get;}=["코스피","코스닥","코스피+코스닥","S&P500","나스닥100","S&P500+나스닥100"];
     public string ScreeningMarketSelection {get=>screeningMarketSelection;set{if(!CanConfigure||value==screeningMarketSelection||!ScreeningMarkets.Contains(value))return;screeningMarketSelection=value;if(IsForeignScreening){var day=DailyQuoteMerger.Date(multiClock(),Exchange.NASDAQ).ToDateTime(TimeOnly.MinValue);if(ScreenTo>day)ScreenTo=day;if(ScreenFrom>ScreenTo)ScreenFrom=day.AddDays(-7);}Sector="전체";Changed();Changed(nameof(IsForeignScreening));Changed(nameof(ShowScreenMarketSize));Changed(nameof(ShowScreenCustomBars));Changed(nameof(ScreenDaily));UpdateSectors();}}
-    public int[] ScreeningSizes {get;}=[10,25,50,100];
+    public IReadOnlyList<ScreeningRange> ScreeningSizes=>ScreeningRange.Options;
     public int ScreeningSize {get;set;}=10;
     private bool screenWatchlist;
     public bool ScreenWatchlist {get=>screenWatchlist;set{if(!CanConfigure||screenWatchlist==value)return;screenWatchlist=value;Changed();Changed(nameof(ScreenMarket));Changed(nameof(ShowScreenMarketSize));UpdateSectors();ScreenInfo=value?"관심그룹을 여러 개 선택하세요. 중복 종목은 한 번만 검사합니다.":"시가총액 상위 종목을 검사합니다.";}}
     public bool ScreenMarket {get=>!screenWatchlist;set{if(value)ScreenWatchlist=false;}}
     public IReadOnlyList<StockItem> SelectedScreeningStocks()=>WatchGroups.Where(g=>g.IncludeInScreening).SelectMany(g=>g.Items).Select(e=>e.Stock).DistinctBy(s=>s.Key).Where(s=>MatchesScreeningMarket(s)&&(Sector=="전체"||s.Sector==Sector)).ToArray();
-    public bool IsForeignScreening=>ScreeningMarketSelection is "S&P500" or "나스닥100" or "S&P500+나스닥100";
+    public bool IsForeignScreening=>ScreeningRange.IsIndex(ScreeningMarketSelection);
     public bool ShowScreenMarketSize=>ScreenMarket&&!IsForeignScreening;
     private bool MatchesScreeningMarket(StockItem stock)=>IsForeignScreening?stock.Exchange!=Exchange.KRX&&new[]{stock}.Concat(Catalog.Where(c=>c.Key==stock.Key)).Any(c=>c.Indices.Any(index=>ScreeningMarketSelection=="S&P500+나스닥100"||index==(ScreeningMarketSelection=="S&P500"?"SP500":"NASDAQ100"))):stock.Exchange==Exchange.KRX&&ScreeningMarketSelection switch{"코스피"=>stock.Board=="KOSPI","코스닥"=>stock.Board=="KOSDAQ",_=>true};
     private int activeTab;
@@ -231,12 +231,13 @@ public sealed partial class WorkspaceViewModel : Observable,IDisposable
     private void Step(){if(HasConfiguredPractice){StepConfiguredPractice();return;}if(paper==null||replaySettings==null||replayIndex<0)return;if(replayIndex>=rangeBars.Length-1){replayTimer.Stop();Replaying=false;return;}paper.Advance(rangeBars[++replayIndex],replaySettings);ChartBars=rangeBars.Take(replayIndex+1).ToArray();UpdatePaper();if(replayIndex>=rangeBars.Length-1){replayTimer.Stop();Replaying=false;Log("선택 기간의 모의매매가 끝났어요.");}Refresh();}
     private void UpdatePaper(){if(paper==null)return;PersistPaperFills();Replace(Trades,paper.Fills.AsEnumerable().Reverse());ResultInfo=$"손익 {paper.Profit:+#,##0;-#,##0;0} · 수익률 {paper.Profit/paper.Initial*100:+0.00;-0.00;0.00}% · 최대 낙폭 {paper.MaxDrawdown:0.00}%\n체결 {paper.Fills.Count:N0}건 · 수수료 {paper.Fees:N0} · 보유 {paper.Quantity:N0}주 (마지막 종가 평가)";Changed(nameof(PaperSummary));Refresh();}
     private void UpdateSectors(){var current=Sector;var stocks=ScreenWatchlist?WatchGroups.SelectMany(g=>g.Items).Select(e=>e.Stock):Catalog;Replace(Sectors,new[]{"전체"}.Concat(stocks.Select(s=>s.Sector).Where(s=>s!="분류 확인 전").Distinct().Order()));Sector=Sectors.Contains(current)?current:"전체";}
+    private string MarketCatalogDescription=>ScreeningMarketSelection+(IsForeignScreening?" 현재 지수 구성 종목":ScreeningSize==ScreeningRange.All?" 현재 전체 주식 목록":" 시가총액 상위 목록");
     private async Task LoadCatalog()
     {
-        if(!ScreeningSizes.Contains(ScreeningSize))throw new InvalidOperationException("검사할 종목 수를 확인하세요.");
+        if(!ScreeningSizes.Any(option=>option.Count==ScreeningSize))throw new InvalidOperationException("검사할 종목 수를 확인하세요.");
         var items=await provider.Universe(ScreeningMarketSelection,ScreeningSize,Token);Catalog.Clear();catalogRegion="";
         foreach(var item in items){Token.ThrowIfCancellationRequested();Catalog.Add(item);}
-        catalogRegion=ScreeningMarketSelection;catalogSize=ScreeningSize;store.State("catalog",Catalog.ToArray());UpdateSectors();ScreenInfo=$"{Catalog.Count:N0}개 종목 준비 · {ScreeningMarketSelection} 목록 기준입니다. 지수 선택은 현재 전체 구성 종목이며 과거 편입·편출을 재현하지 않습니다.";
+        catalogRegion=ScreeningMarketSelection;catalogSize=ScreeningSize;store.State("catalog",Catalog.ToArray());UpdateSectors();ScreenInfo=$"{Catalog.Count:N0}개 종목 준비 · {MarketCatalogDescription} · 과거 편입·편출 미반영";
     }
     private async Task Screen()
     {
@@ -250,7 +251,7 @@ public sealed partial class WorkspaceViewModel : Observable,IDisposable
             var raw=groups.SelectMany(g=>g.Items).Select(e=>e.Stock).Where(s=>MatchesScreeningMarket(s)&&(Sector=="전체"||s.Sector==Sector)).Count();
             source=$"관심그룹 {groups.Length:N0}개 · 중복 {raw-items.Length:N0}개 제외";
         }
-        else{if(Catalog.Count==0||catalogRegion!=ScreeningMarketSelection||catalogSize!=ScreeningSize)await LoadCatalog();items=Catalog.Where(s=>MatchesScreeningMarket(s)&&(Sector=="전체"||s.Sector==Sector)).DistinctBy(s=>s.Key).ToArray();source=ScreeningMarketSelection+" 시가총액 상위 목록";}
+        else{if(Catalog.Count==0||catalogRegion!=ScreeningMarketSelection||catalogSize!=ScreeningSize)await LoadCatalog();items=Catalog.Where(s=>MatchesScreeningMarket(s)&&(Sector=="전체"||s.Sector==Sector)).DistinctBy(s=>s.Key).ToArray();source=MarketCatalogDescription;}
         Matches.Clear();int failed=0,done=0;ScreenInfo=$"{source} · {items.Length:N0}종목 준비";
         if(items.Length==0){ScreenInfo="선택한 그룹·국가·분야 조건에 해당하는 종목이 없습니다.";return;}
         if(UseConfiguredStrategy){await ScreenConfigured(items,source);return;}

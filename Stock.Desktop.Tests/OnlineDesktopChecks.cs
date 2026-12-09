@@ -30,6 +30,7 @@ internal static partial class Program
     }
     internal sealed class ReadOnlyBroker(DateTimeOffset now):IAccountBroker,ICurrentMarketData,IMinuteHistoryBroker,IRangedMinuteHistoryBroker
     {
+        public Func<PriceBar[]>? MinuteFixture;
         public int ConnectCalls,SubmitCalls,MinuteCalls;public bool Disposed,ConnectTimeout,BalanceTimeout;
         public string Id=>"fixture";public string Name=>"더미 증권";public bool IsLive=>true;public Exchange Exchange=>Exchange.KRX;public string Account=>"DUMMY-ACCOUNT";public string MaskedAccount=>"****0000";public bool SupportsMarketOrders=>true;
         public Task ConnectAsync(){ConnectCalls++;return ConnectTimeout?Task.FromException(new TaskCanceledException("FIXTURE_TIMEOUT")):Task.CompletedTask;}
@@ -40,7 +41,7 @@ internal static partial class Program
         public Task<OrderReceipt> CancelAsync(string number,string symbol)=>throw new InvalidOperationException("No order mutations allowed");
         public Task<PriceBar[]> MinuteHistory(string symbol,CancellationToken cancellation)=>MinuteHistory(symbol,new(2026,11,6),new(2026,11,6),cancellation);
         public Task<PriceBar[]> MinuteHistory(string symbol,DateOnly from,DateOnly to,CancellationToken cancellation)
-        {MinuteCalls++;var start=new DateTimeOffset(2026,11,6,9,0,0,TimeSpan.FromHours(9));return Task.FromResult(Enumerable.Range(0,90).Select(n=>new PriceBar(start.AddMinutes(n),10000+n,10010+n,9990+n,10005+n,1000)).ToArray());}
+        {MinuteCalls++;if(MinuteFixture!=null)return Task.FromResult(MinuteFixture());var start=new DateTimeOffset(2026,11,6,9,0,0,TimeSpan.FromHours(9));return Task.FromResult(Enumerable.Range(0,90).Select(n=>new PriceBar(start.AddMinutes(n),10000+n,10010+n,9990+n,10005+n,1000)).ToArray());}
         public Task<CurrentMarketSnapshot> Current(StockItem stock,CancellationToken token)=>Task.FromResult(new CurrentMarketSnapshot(stock,new(stock.Name,10100,100,1,now,"OPEN"),now,10000,10100,9900,50000,500000000,"SYNTHETIC_BROKER_FIXTURE",TimeSpan.FromSeconds(1)));
         public Task<DailySecurityStatus?> CurrentSecurity(StockItem stock,CancellationToken token)=>Task.FromResult<DailySecurityStatus?>(null);
         public void Dispose()=>Disposed=true;

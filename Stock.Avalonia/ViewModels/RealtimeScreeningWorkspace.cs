@@ -118,6 +118,8 @@ public sealed class RealtimeScreeningWorkspace:Bindable,IAsyncDisposable
 
             var spec=selection.Daily?new BarSpecification(1,BarUnit.Day):new(int.Parse(selection.Value),selection.Unit=="분"?BarUnit.Minute:BarUnit.Hour);var config=strategies.Current();var input=Serialization.Unpack<HistoricalFacts>(facts());
             var name=strategies.Selected;var market=selection.Market;var sector=selection.Sector;var top=selection.TopCount;var useWatch=selection.UseWatchlist;var assumptions=PaperAssumptions;var budget=decimal.Parse(TotalBudget,System.Globalization.CultureInfo.InvariantCulture);var loss=decimal.Parse(DailyLossLimit,System.Globalization.CultureInfo.InvariantCulture);
+            if(!useWatch&&!selection.IsIndexMarket&&top==ScreeningRange.All)
+                throw new InvalidOperationException("‘모두’는 일반 스크리닝에서 사용할 수 있습니다. 실시간 감시는 관심종목 등으로 20개 이하를 선택하세요.");
             StockItem[] targets=(useWatch?watch():await selection.Catalog(market,top,token)).Where(s=>Matches(s,market)&&(sector=="전체"||s.Sector==sector)).DistinctBy(s=>s.Key).ToArray();
             var requested=new RealtimeRequest(targets,name,config,spec,input,assumptions,budget,loss);
             await Activate(requested,token);

@@ -12,7 +12,6 @@ public sealed partial class MainViewModel
     public string ModeDescription=>Online?"연결한 증권사의 시세를 사용합니다. 주문 전 계좌와 한도를 확인합니다.":"인증키 없이 실제 과거 가격으로 연습해요. 주문은 가상 계좌에서만 처리됩니다.";
     public string ConnectedAccountText=>Accounts.Mode;
     public string DisplayPrice=>PriceText=="—"?"—":PriceText+" "+(SelectedStock?.Exchange==Exchange.KRX?"원":"USD");
-    public string ChartDataInfo=>dataset?.Description??"";
     public string ChartWatchStar=>WatchStar.StartsWith('★')?"★ 관심등록":"☆ 관심등록";
     public bool ShowMa {get=>showMa;set=>Set(ref showMa,value);}
     public bool ShowCloud {get=>showCloud;set=>Set(ref showCloud,value);}
@@ -42,7 +41,6 @@ public sealed partial class MainViewModel
             if(e.PropertyName==nameof(Status)){UiLogs.Insert(0,DateTime.Now.ToString("yyyy.MM.dd HH:mm:ss")+"  "+Status);while(UiLogs.Count>100)UiLogs.RemoveAt(UiLogs.Count-1);}
             if(e.PropertyName==nameof(PriceText))Changed(nameof(DisplayPrice));
             if(e.PropertyName==nameof(WatchStar))Changed(nameof(ChartWatchStar));
-            if(e.PropertyName==nameof(ChartBars))Changed(nameof(ChartDataInfo));
             if(e.PropertyName==nameof(Online)){Changed(nameof(IsOffline));Changed(nameof(IsOnline));Changed(nameof(ModeDescription));Changed(nameof(ConnectedAccountText));Changed(nameof(VirtualTradingHelp));Changed(nameof(VisibleChartPeriods));WorkspaceToolTab=Online?0:1;}
         };
     }

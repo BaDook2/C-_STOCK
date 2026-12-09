@@ -21,18 +21,65 @@
     <DockPanel>
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Text="전략 설정" FontSize="28" FontWeight="Bold" />
-            <TextBlock Text="두 전략 중 하나를 선택하고, 각 전략의 파라미터를 관리합니다." Foreground="#6B7684" Margin="0,12" />
+            <TextBlock Text="사용할 전략 하나를 선택하고 설정을 관리합니다." Foreground="#6B7684" Margin="0,12" />
             <WrapPanel>
-                <ComboBox ItemsSource="{Binding Names}" SelectedItem="{Binding Selected,Mode=TwoWay}" IsEditable="True" Text="{Binding Name,Mode=TwoWay}" Width="250" />
+                <local:StockComboBox ItemsSource="{Binding Names}" SelectedItem="{Binding Selected,Mode=TwoWay}"
+                                     AutomationProperties.Name="저장 전략 선택" Width="215" />
+                <TextBox Text="{Binding Name,Mode=TwoWay}" PlaceholderText="전략 이름" AutomationProperties.Name="추가하거나 변경할 전략 이름"
+                         Width="185" Margin="0,0,8,0" />
                 <Button Content="추가" Command="{Binding Add}" /><Button Content="이름 변경" Command="{Binding Rename}" Classes="secondary" />
                 <Button Content="설정 저장" Command="{Binding Save}" /><Button Content="복구" Command="{Binding Restore}" Classes="secondary" />
                 <Button Content="불러오기" Command="{Binding Import}" Classes="secondary" /><Button Content="다운로드" Command="{Binding Export}" Classes="secondary" />
                 <Button Content="기본값" Command="{Binding Defaults}" Classes="secondary" />
+                <Button Content="삭제" Command="{Binding Delete}" Classes="danger" />
             </WrapPanel>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,14,0,20">
                 <TextBlock Text="{Binding Message}" Foreground="#6B7684" FontSize="12" TextWrapping="Wrap" Margin="0,8" />
+                <Border BorderBrush="#E5E8EB" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,12">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="16" Margin="8,0">
+                            <TextBlock Text="페니스탁 틱떼기" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <CheckBox x:Name="PennyUse" Content="사용" IsChecked="{Binding UsePenny,Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel IsVisible="{Binding UsePenny}" Spacing="8" Margin="8,0">
+                            <WrapPanel>
+                                <TextBlock Text="진입 유형" Margin="0,8,8,0" />
+                                <local:StockComboBox x:Name="PennyMode" ItemsSource="{Binding PennyModes}" DisplayMemberBinding="{Binding Label}"
+                                    SelectedValueBinding="{Binding Value}" SelectedValue="{Binding PennyMode,Mode=TwoWay}" Width="260" Margin="0,0,12,0" />
+                                <TextBlock Text="편집할 설정 통화" Margin="0,8,8,0" />
+                                <local:StockComboBox ItemsSource="{Binding PennyCurrencies}" SelectedItem="{Binding PennyCurrency,Mode=TwoWay}" Width="90" />
+                            </WrapPanel>
+                            <ItemsControl ItemsSource="{Binding PennyGroups}" ItemTemplate="{StaticResource ParameterGroup}" />
+                            <ItemsControl ItemsSource="{Binding RankGroups}" ItemTemplate="{StaticResource ParameterGroup}" />
+                            <TextBlock Text="자동 순위 수집은 미지원입니다. 토스·키움의 시각이 포함된 순위 이력을 시점 자료에 넣을 수 있습니다. 원본 체결·호가가 필요합니다."
+                                       Foreground="#6B7684" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border BorderBrush="#E5E8EB" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,12">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="16" Margin="8,0">
+                            <TextBlock Text="낙주 반등" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <CheckBox x:Name="ReboundUse" Content="사용" IsChecked="{Binding UseRebound,Mode=TwoWay}" />
+                        </StackPanel>
+                        <ItemsControl IsVisible="{Binding UseRebound}" ItemsSource="{Binding ReboundGroups}" ItemTemplate="{StaticResource ParameterGroup}" />
+                    </StackPanel>
+                </Border>
+                <Expander x:Name="LegacyProfileSettings" IsVisible="{Binding ShowLegacy}" IsExpanded="True" Header="기존 프로필 설정" Margin="0,4,0,0">
+                    <StackPanel>
+                        <Button IsVisible="{Binding CanConvertPenny}" Content="일치하는 Inje 달러 설정을 페니스탁으로 복사" Command="{Binding CopyPenny}" Classes="secondary" Margin="0,0,0,8" />
+                <Border BorderBrush="#E5E8EB" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,12">
+                    <StackPanel Spacing="6">
+                        <StackPanel Orientation="Horizontal" Spacing="16" Margin="8,0">
+                            <TextBlock Text="지정봉 이동평균 검증" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <CheckBox Content="사용" IsChecked="{Binding UseBarReplay,Mode=TwoWay}" />
+                        </StackPanel>
+                        <TextBlock IsVisible="{Binding UseBarReplay}" Margin="8,0" Foreground="#6B7684" TextWrapping="Wrap"
+                                   Text="5·20봉 이동평균으로 종가에서 판단하고 다음 봉 시가에 모의 체결합니다. 편도 수수료와 슬리피지는 각각 0.05%입니다. 백테스트·일반 스크리닝에서 사용합니다." />
+                    </StackPanel>
+                </Border>
                 <Border BorderBrush="#E5E8EB" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,12">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="16" Margin="8,0">
@@ -42,7 +89,7 @@
                         <Expander x:Name="InjeStrategyExpander" Header="파라미터" IsExpanded="True" HorizontalAlignment="Stretch">
                             <StackPanel>
                                 <TextBlock Text="실행할 Inje 전략" Margin="0,4,0,6" />
-                                <ComboBox x:Name="InjeAlgorithm" ItemsSource="{Binding InjeChoices}" DisplayMemberBinding="{Binding Label}" SelectedValueBinding="{Binding Value}" SelectedValue="{Binding InjeId,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                                <local:StockComboBox x:Name="InjeAlgorithm" ItemsSource="{Binding InjeChoices}" DisplayMemberBinding="{Binding Label}" SelectedValueBinding="{Binding Value}" SelectedValue="{Binding InjeId,Mode=TwoWay}" HorizontalAlignment="Stretch" />
                                 <TextBlock Text="시장과 통화는 선택한 종목을 따릅니다. 기준 금액은 미국 종목에 USD로 적용합니다. 국내 종목에는 원화 금액 배율을 곱합니다(기본 1,000배)." TextWrapping="Wrap" Margin="0,6" Foreground="#6B7684" />
                                 <ItemsControl ItemsSource="{Binding InjeGroups}" ItemTemplate="{StaticResource ParameterGroup}" />
                             </StackPanel>
@@ -63,15 +110,17 @@
                                 <WrapPanel>
                                     <StackPanel Width="280" Margin="0,0,12,0">
                                         <TextBlock Text="미국" />
-                                        <TextBox x:Name="BinCashUsdInput" Text="{Binding BinCashUsd,Mode=TwoWay}" AutomationProperties.Name="미국 가상 초기 현금 (USD)">
-                                            <TextBox.InnerRightContent><TextBlock Text="USD" FontSize="12" Opacity="0.85" VerticalAlignment="Center" Margin="6,0,8,0" IsHitTestVisible="False" /></TextBox.InnerRightContent>
-                                        </TextBox>
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBox x:Name="BinCashUsdInput" Text="{Binding BinCashUsdDisplay,Mode=TwoWay}" AutomationProperties.Name="미국 가상 초기 현금 (USD)" />
+                                            <TextBlock x:Name="BinCashUsdSuffix" Grid.Column="1" Text="{Binding BinCashUsdUnit}" FontSize="12" Opacity="0.85" VerticalAlignment="Center" Margin="6,0,0,0" />
+                                        </Grid>
                                     </StackPanel>
                                     <StackPanel Width="280">
                                         <TextBlock Text="한국" />
-                                        <TextBox x:Name="BinCashKrwInput" Text="{Binding BinCashKrw,Mode=TwoWay}" AutomationProperties.Name="한국 가상 초기 현금 (KRW)">
-                                            <TextBox.InnerRightContent><TextBlock Text="KRW" FontSize="12" Opacity="0.85" VerticalAlignment="Center" Margin="6,0,8,0" IsHitTestVisible="False" /></TextBox.InnerRightContent>
-                                        </TextBox>
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBox x:Name="BinCashKrwInput" Text="{Binding BinCashKrwDisplay,Mode=TwoWay}" AutomationProperties.Name="한국 가상 초기 현금 (KRW)" />
+                                            <TextBlock x:Name="BinCashKrwSuffix" Grid.Column="1" Text="{Binding BinCashKrwUnit}" FontSize="12" Opacity="0.85" VerticalAlignment="Center" Margin="6,0,0,0" />
+                                        </Grid>
                                     </StackPanel>
                                 </WrapPanel>
                                 <ItemsControl ItemsSource="{Binding BinGroups}" ItemTemplate="{StaticResource ParameterGroup}" />
@@ -83,6 +132,8 @@
                     </StackPanel>
                 </Border>
                 <TextBlock Text="백테스트·스크리닝은 원본 체결·호가와 당시 확인 가능한 자료로 판단합니다. 일봉만 있으면 자료 부족으로 안내합니다. 사용 체크는 다음 실행에 적용하며 진행 중인 보유분의 전략은 바꾸지 않습니다." TextWrapping="Wrap" Foreground="#6B7684" Margin="0,12" />
+                    </StackPanel>
+                </Expander>
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

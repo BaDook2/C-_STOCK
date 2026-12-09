@@ -99,12 +99,29 @@ public sealed class TradingStore : IDisposable
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     public T? State<T>(string key){if(marketData!=null&&SessionMarketData.IsCache(key)){lock(gate){ObjectDisposedException.ThrowIf(disposed,this);var json=marketData.Get(key);return json==null?default:Serialization.Unpack<T>(json);}}return Access(db=>{using var c=db.CreateCommand();c.CommandText="SELECT json FROM state WHERE key=$k";c.Parameters.AddWithValue("$k",key);var v=c.ExecuteScalar() as string;return v==null?default:Serialization.Unpack<T>(v);});}
     public void State<T>(string key,T value) {lock(gate){ObjectDisposedException.ThrowIf(disposed,this);if(marketData!=null&&SessionMarketData.IsCache(key)){marketData.Put(key,Serialization.Pack(value));return;}Exec("INSERT INTO state(key,json) VALUES($k,$j) ON CONFLICT(key) DO UPDATE SET json=excluded.json",("$k",key),("$j",Serialization.Pack(value)));}}
-    /// <summary>One durable frame for a ledger, its checkpoint, and confirmed fill markers. Cache keys are forbidden.</summary>
-    public void StatesAtomic(params (string Key,object Value)[] states)
+    /// <summary>One durable frame for related state changes. Cache keys are forbidden.</summary>
+    public void StatesAtomic(params (string Key,object Value)[] states)=>ChangeStatesAtomic([],states);
+    public void ChangeStatesAtomic(IReadOnlyCollection<string> removed,params (string Key,object Value)[] states)
     {
-        if(states.Any(s=>SessionMarketData.IsCache(s.Key))||states.Select(s=>s.Key).Distinct().Count()!=states.Length)throw new InvalidOperationException("영속 상태 키를 중복 없이 지정하세요.");
+        var keys=states.Select(s=>s.Key).Concat(removed).ToArray();
+        if(keys.Any(SessionMarketData.IsCache)||keys.Distinct().Count()!=keys.Length)
+            throw new InvalidOperationException("영속 상태 키를 중복 없이 지정하세요.");
         var prepared=states.Select(s=>(s.Key,Json:Serialization.Pack(s.Value))).ToArray();
-        Access(db=>{using var transaction=db.BeginTransaction();foreach(var item in prepared){using var command=db.CreateCommand();command.Transaction=transaction;command.CommandText="INSERT INTO state(key,json) VALUES($k,$j) ON CONFLICT(key) DO UPDATE SET json=excluded.json";command.Parameters.AddWithValue("$k",item.Key);command.Parameters.AddWithValue("$j",item.Json);command.ExecuteNonQuery();}transaction.Commit();return 0;});
+        Access(db=>
+        {
+            using var transaction=db.BeginTransaction();
+            using var command=db.CreateCommand();
+            command.Transaction=transaction;
+            command.CommandText="DELETE FROM state WHERE key=$k";
+            var key=command.Parameters.AddWithValue("$k","");
+            foreach(var item in removed){key.Value=item;command.ExecuteNonQuery();}
+
+            command.CommandText="INSERT INTO state(key,json) VALUES($k,$j) ON CONFLICT(key) DO UPDATE SET json=excluded.json";
+            var json=command.Parameters.AddWithValue("$j","");
+            foreach(var item in prepared){key.Value=item.Key;json.Value=item.Json;command.ExecuteNonQuery();}
+            transaction.Commit();
+            return 0;
+        });
     }
     public bool DeleteState(string key)
     {if(marketData!=null&&SessionMarketData.IsCache(key)){lock(gate)return marketData.Remove(key);}return Access(db=>{using var c=db.CreateCommand();c.CommandText="DELETE FROM state WHERE key=$k";c.Parameters.AddWithValue("$k",key);return c.ExecuteNonQuery()>0;});}

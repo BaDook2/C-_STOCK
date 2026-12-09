@@ -8,10 +8,15 @@ public sealed record OversoldExecution(DateTimeOffset SignalTime,DateTimeOffset 
     public Stock.Core.Strategies.Injes.StrategySignal? InjesEvidence {get;init;}
     public Stock.Core.Strategies.Bins.BinsDecision? BinsEvidence {get;init;}
 }
-public sealed record OversoldDecision(DateOnly Date,OversoldState State,string Reason,DailyIndicators Indicators,SupportCluster? Cluster,decimal? ReboundLow);
+public sealed record OversoldDecision(DateOnly Date,OversoldState State,string Reason,DailyIndicators Indicators,SupportCluster? Cluster,decimal? ReboundLow)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public EntryEvaluation? Evaluation {get;init;}
+}
 public sealed class OversoldTrade
 {
     public string Symbol {get;set;}="";public DateOnly TriggerDate {get;set;} public string TriggerType {get;set;}="";
+    public DateOnly? ApproachDate {get;set;}
     public decimal MediumDrawdown {get;set;}public decimal ShortDrawdown {get;set;}public DateTimeOffset EntrySignalDate {get;set;}public DateTimeOffset FirstExecutionDate {get;set;}public DateTimeOffset? LastExecutionDate {get;set;}
     public decimal? EntryRsi {get;set;}public decimal? VolumeRatio {get;set;}public SupportCluster Cluster {get;set;}=null!;public OversoldConfig Configuration {get;set;}=null!;
     public List<OversoldExecution> Executions {get;set;}=[];public decimal AveragePrice {get;set;}public decimal AcquisitionCost {get;set;}public decimal RealizedPnl {get;set;}public decimal? FinalReturnPercent {get;set;}public int HoldingDays {get;set;}public string ExitReason {get;set;}="미청산";public bool Reentry {get;set;}public bool Closed=>LastExecutionDate!=null;
@@ -39,6 +44,6 @@ public sealed class OversoldResult
     public PriceBar[] DailyIndicatorHistory {get;set;}=[];
     public string Id {get;set;}="oversold-run:"+Guid.NewGuid().ToString("N");public DateTimeOffset At {get;set;}=DateTimeOffset.UtcNow;public StockItem Stock {get;set;}=null!;public DateOnly From {get;set;}public DateOnly To {get;set;}public BarSpecification? BarSpecification {get;set;}public OversoldConfig Configuration {get;set;}=null!;public string DataHash {get;set;}="";public string FactsHash {get;set;}="";public string Source {get;set;}="";
     public List<OversoldTransition> Transitions {get;set;}=[];public List<OversoldTrade> Trades {get;set;}=[];public List<OversoldSignal> Signals {get;set;}=[];public List<OversoldDecision> Decisions {get;set;}=[];public List<BarEquity> Equity {get;set;}=[];public List<string> Notices {get;set;}=[];public PerformanceSummary Performance {get;set;}=null!;public decimal Cash {get;set;}public int Quantity {get;set;}public bool PendingOrderAtEnd {get;set;}
-    public string Title=>$"{At.ToOffset(TimeSpan.FromHours(9)):yyyy.MM.dd HH:mm} · {Stock.Name} · {(Configuration.Bins!=null?"Bin 원본 틱":Configuration.Injes!=null?"Inje 원본 틱":Stock.Exchange==Exchange.KRX?"국내 과매도·낙주":"미국 일봉 연구")} · {BarSpecification?.ToString()??"일봉"}";
-    public SavedBacktest ToHistory()=>new(){Id="chart-run:"+Id,At=At,Stock=Stock,Period=Configuration.Bins!=null?"Bin · 원본 틱/호가":Configuration.Injes!=null?"Inje · 원본 틱/호가":$"{(Stock.Exchange==Exchange.KRX?"국내 과매도·낙주":"미국 일봉 연구")} · {BarSpecification?.ToString()??"일봉"} next-open",DataHash=DataHash,Initial=Configuration.InitialCapital,Cash=Cash,Quantity=Quantity,Profit=Performance.FinalEquity-Configuration.InitialCapital,MaxDrawdown=Performance.MaxDrawdown,Fills=Trades.SelectMany(t=>t.Executions).Select(e=>new BarFill(e.ExecutionTime,e.Buy?"매수":"매도",e.Quantity,e.Price,e.Fee,e.RealizedPnl,e.Reason)).ToArray(),Equity=Equity.ToArray(),OversoldResultId=Id};
+    public string Title=>$"{At.ToOffset(TimeSpan.FromHours(9)):yyyy.MM.dd HH:mm} · {Stock.Name} · {(Configuration.DailyRebound?"낙주 반등":Configuration.BarReplay?BarReplayResearch.Name:Configuration.Bins!=null?"Bin 원본 틱":Configuration.Injes!=null?"Inje 원본 틱":Stock.Exchange==Exchange.KRX?"국내 과매도·낙주":"미국 일봉 연구")} · {BarSpecification?.ToString()??"일봉"}";
+    public SavedBacktest ToHistory()=>new(){Id="chart-run:"+Id,At=At,Stock=Stock,Period=Configuration.DailyRebound?"낙주 반등 · 일봉 다음 시가":Configuration.BarReplay?BarReplayResearch.Name+" · "+BarSpecification:Configuration.Bins!=null?"Bin · 원본 틱/호가":Configuration.Injes!=null?"Inje · 원본 틱/호가":$"{(Stock.Exchange==Exchange.KRX?"국내 과매도·낙주":"미국 일봉 연구")} · {BarSpecification?.ToString()??"일봉"} next-open",DataHash=DataHash,Initial=Configuration.InitialCapital,Cash=Cash,Quantity=Quantity,Profit=Performance.FinalEquity-Configuration.InitialCapital,MaxDrawdown=Performance.MaxDrawdown,Fills=Trades.SelectMany(t=>t.Executions).Select(e=>new BarFill(e.ExecutionTime,e.Buy?"매수":"매도",e.Quantity,e.Price,e.Fee,e.RealizedPnl,e.Reason)).ToArray(),Equity=Equity.ToArray(),OversoldResultId=Id};
 }

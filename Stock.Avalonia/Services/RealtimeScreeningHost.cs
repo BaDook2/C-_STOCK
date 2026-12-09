@@ -54,6 +54,9 @@ public sealed class RealtimeScreeningHost:IAsyncDisposable
     public Task Start(RealtimeRequest value,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();if(Active||HasProtectedPositions)throw new InvalidOperationException("기존 Inje 실행/보유/미체결을 먼저 확인하세요.");
+        if(value.Configuration.DailyRebound||value.Configuration.Penny!=null)
+            throw new InvalidOperationException("선택한 전략은 백테스트와 일반 스크리닝에서 지원됩니다.");
+        if(value.Configuration.BarReplay)throw new InvalidOperationException("지정봉 이동평균 검증은 백테스트·일반 스크리닝에서 사용하세요.");
         if(value.Configuration.Bins!=null)throw new InvalidOperationException("Bin 백테스트·스크리닝은 연결되어 있습니다. 실시간 가상 주문은 원장 복원 연결 전까지 시작할 수 없습니다. Inje로 대체 실행하지 않습니다.");
         var definition=InjesPresetStore.Require(value.Configuration);
         if(value.Stocks.Length is <1 or >20||value.Stocks.DistinctBy(s=>s.Key).Count()!=value.Stocks.Length)throw new InvalidOperationException("Inje는 중복 없는 종목 1~20개를 동일 전략으로 감시합니다.");

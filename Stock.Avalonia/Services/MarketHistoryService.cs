@@ -21,11 +21,17 @@ public sealed class MarketHistoryService(AppServices services,Func<IAccountBroke
     }
     public async Task<PreparedResearchData> Get(StockItem stock,OversoldConfig config,HistoricalFacts facts,BarSpecification? specification,DateOnly from,DateOnly to,CancellationToken token)
     {
-        if(config.Injes!=null||config.Bins!=null)specification=null;
-        var independent=config.Injes==null&&config.Bins==null&&account()!=null&&config.ParameterTimeframes.Count>0;
+        if(config.Injes!=null||config.Bins!=null||config.DailyRebound||config.Penny!=null)specification=null;
+        var independent=config.Injes==null&&config.Bins==null&&!config.DailyRebound&&config.Penny==null&&account()!=null&&config.ParameterTimeframes.Count>0;
         if(independent)specification=DecisionSpecification(config);
-        var daily=services.Store.State<BarDataset>("bars:"+stock.Key);
-        if(daily==null||DateTimeOffset.UtcNow-daily.RetrievedAt>TimeSpan.FromMinutes(10)){daily=await services.MarketData.History(stock,token);token.ThrowIfCancellationRequested();services.Store.State("bars:"+stock.Key,daily);}
+        var intradayReplay=config.BarReplay&&specification is {Unit:BarUnit.Minute or BarUnit.Hour};
+        var daily=intradayReplay?new BarDataset(stock,[],"증권사 확정 봉",services.Clock()):services.Store.State<BarDataset>("bars:"+stock.Key);
+        if(daily==null||!intradayReplay&&services.Clock()-daily.RetrievedAt>TimeSpan.FromMinutes(10))
+        {
+            daily=await services.MarketData.History(stock,token);
+            token.ThrowIfCancellationRequested();
+            services.Store.State("bars:"+stock.Key,daily);
+        }
         if(specification==null||specification.Unit==BarUnit.Day)
         {
             var dailyFacts=facts.Snapshot();
@@ -33,7 +39,8 @@ public sealed class MarketHistoryService(AppServices services,Func<IAccountBroke
             return new(daily,null,null,dailyFacts);
         }
         if(stock.Exchange!=Exchange.KRX||account() is not IMinuteHistoryBroker minute)throw new InvalidOperationException("분·시간봉은 해당 국내 시장을 지원하는 온라인 계좌 연결이 필요합니다.");
-        specification.Validate();var first=RealtimeWarmup.BacktestHistoryStart(from,specification,config);var target=specification.Value*(specification.Unit==BarUnit.Hour?60:1);
+        specification.Validate();var first=intradayReplay?from.AddDays(-7):RealtimeWarmup.BacktestHistoryStart(from,specification,config);var target=specification.Value*(specification.Unit==BarUnit.Hour?60:1);
+        if(intradayReplay&&target>390)throw new InvalidOperationException("국내 정규장 안에서 완성할 수 있는 6시간 이하의 봉을 선택하세요.");
         var sourceMinutes=1;PriceBar[] source;
         if(minute is IRangedMinuteIntervalHistoryBroker interval&&interval.SupportsMinuteInterval(target)){sourceMinutes=target;source=await interval.MinuteHistory(stock.Symbol,first,to,target,token);}
         else source=minute is IRangedMinuteHistoryBroker ranged?await ranged.MinuteHistory(stock.Symbol,first,to,token):await minute.MinuteHistory(stock.Symbol,token);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Stock.Core.Trading;
 namespace Stock.Core.Research.Oversold;
 public enum DailyTouchPolicy { ConservativeHighLow, CloseOnly }
@@ -8,6 +9,40 @@ public sealed class OversoldConfig
 {
     public Stock.Core.Strategies.Injes.InjesStrategyDefinition? Injes {get;set;}
     public Stock.Core.Strategies.Bins.BinsStrategyConfig? Bins {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BarReplay {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public bool DailyRebound {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ReboundMarket? ReboundKrw {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ReboundMarket? ReboundUsd {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public Exchange ReboundExchange {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [Parameter("필수 지지 종류", "서로 다른 종류의 최소 개수입니다.", "", "", "종류", 1, 3)]
+    public int MinimumSupportTypes {get;set;}=1;
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [Parameter("익절 방식", "고정은 1차 목표에서 전량, 분할은 목표별 수량입니다.", "", "", "")]
+    public ReboundTakeProfit TakeProfitMode {get;set;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    [Parameter("TP1 미체결일 때만 기간 청산", "1차 익절이 체결됐다면 최대 보유기간 청산을 생략합니다.", "", "", "")]
+    public bool TimeExitOnlyWithoutTp1 {get;set;}
+    public static OversoldConfig CreateDailyRebound()=>new(){DailyRebound=true,ReboundKrw=ReboundMarket.Korea,ReboundUsd=ReboundMarket.UnitedStates};
+    public OversoldConfig ReboundFor(StockItem stock)
+    {
+        if(!DailyRebound)throw RetiredStrategy.Error();
+        Validate();
+        var copy=Clone();
+        var money=stock.Exchange==Exchange.KRX?ReboundKrw!:ReboundUsd!;
+        copy.ReboundExchange=stock.Exchange;
+        copy.MinimumAverageTradingValue=money.MinimumAverageTradingValue;
+        copy.InitialCapital=money.InitialCapital;
+        copy.PlannedInvestment=money.PlannedInvestment;
+        copy.VolumeZoneBinSize=money.VolumeZoneBinSize;
+        copy.CommissionPercent=money.CommissionPercent;
+        copy.TaxPercent=money.TaxPercent;
+        copy.SlippagePercent=money.SlippagePercent;
+        return copy;
+    }
+
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public Stock.Core.Strategies.Injes.PennySelection? Penny {get;set;}
     public decimal BinsInitialCashUsd {get;set;}=10000;
     public decimal BinsInitialCashKrw {get;set;}=10000000;
     // Additive settings: old presets remain legacy until explicitly enabled.
@@ -34,11 +69,11 @@ public sealed class OversoldConfig
     [Parameter("고점 확정 기간","이 수의 봉이 도착하기 전에는 고점을 사용할 수 없습니다.","더 많은 오른쪽 봉을 기다린 후 고점을 확정합니다.","고점의 사용 가능 시점이 빨라집니다.","봉",1,1000)] public int PivotRightBars {get;set;}=20;
     [Parameter("근사 매물대 사용","선택한 봉 범위에 거래량을 균등 분배한 근사 구간이며 실제 volume profile이 아닙니다.","이 조건 또는 청산 기능을 적용합니다.","이 조건 또는 청산 기능을 적용하지 않습니다.","ON / OFF")] public bool UseApproximateVolumeZone {get;set;}=true;
     [Parameter("매물대 분석 기간","이 개수의 확정 봉만 bin에 배분합니다.","더 오래된 거래량을 구간에 누적합니다.","최근 거래량 분포에 집중합니다.","봉",1,1500)] public int VolumeZoneLookbackDays {get;set;}=240;
-    [Parameter("가격 구간 폭","원 단위 최소 폭이며 호가와 최대 bin 수에 맞춰 확대할 수 있습니다.","가격 구간이 넓어져 세부 분포가 합쳐집니다.","가격 구간을 더 잘게 나눕니다. 최대 bin 제한은 유지됩니다.","원",1,10000000)] public decimal VolumeZoneBinSize {get;set;}=100m;
+    [Parameter("가격 구간 폭","원 단위 최소 폭이며 호가와 최대 bin 수에 맞춰 확대할 수 있습니다.","가격 구간이 넓어져 세부 분포가 합쳐집니다.","가격 구간을 더 잘게 나눕니다. 최대 bin 제한은 유지됩니다.","원",0.0001,10000000)] public decimal VolumeZoneBinSize {get;set;}=100m;
     [Parameter("최대 가격 구간 수","범위가 넓으면 이 수를 넘지 않게 실제 bin 폭을 확대합니다.","더 세밀한 가격 구간을 허용하지만 계산량이 늘 수 있습니다.","bin 폭을 넓혀 메모리와 계산량을 줄입니다.","개",2,4096)] public int VolumeZoneMaxBins {get;set;}=512;
     [Parameter("매물대 거래량 기준","최대 bin 거래량의 이 비율 이상인 bin을 선택합니다.","더 높은 거래량이 쌓인 구간만 선택합니다.","거래량이 상대적으로 적은 구간도 포함됩니다.","%",0.001,100)] public decimal VolumeZoneThresholdPercent {get;set;}=70m;
     [Parameter("매물대 병합 거리","이전 구간 상단 대비 이 거리 이내의 선택 구간을 병합합니다.","더 멀리 떨어진 근사 구간도 병합합니다.","서로 가까운 구간만 병합합니다.","%",0,50)] public decimal VolumeZoneMergeRangePercent {get;set;}=1m;
-    [Parameter("지지 군집 범위","인접 대표가격의 차이를 왼쪽 대표가격으로 나눕니다. 연결식이라 전체 폭은 더 넓을 수 있습니다.","더 멀리 떨어진 지지 후보를 연결합니다.","더 가까운 지지 후보만 같은 군집에 묶습니다.","%",0.001,100)] public decimal SupportClusterRangePercent {get;set;}=5m;
+    [Parameter("지지 군집 범위","낙주 반등은 구간 하단 대비 전체 폭을 제한합니다.","더 멀리 떨어진 지지 후보를 연결합니다.","더 가까운 지지 후보만 같은 군집에 묶습니다.","%",0.001,100)] public decimal SupportClusterRangePercent {get;set;}=5m;
     [Parameter("최소 지지 개수","ID 중복을 제거한 후보 개수입니다. 근사 구간의 bin 수가 아닙니다.","더 많은 독립 후보가 겹쳐야 진입합니다.","더 적은 후보의 겹침으로도 진입할 수 있습니다.","개",1,1000)] public int MinimumSupportCount {get;set;}=2;
     [Parameter("지지구간 접근 거리","cluster 하단과 상단을 이 비율만큼 확장한 범위에서 접근을 인정합니다.","지지 구간에서 더 떨어진 가격도 접근으로 인정합니다.","지지 구간에 더 가까이 있어야 합니다.","%",0,100)] public decimal SupportDistancePercent {get;set;}=3m;
     [Parameter("반등 확인 사용","최초 유효 cluster 접근 이후의 저점에서 반등을 확인합니다.","이 조건 또는 청산 기능을 적용합니다.","이 조건 또는 청산 기능을 적용하지 않습니다.","ON / OFF")] public bool RequireReboundConfirmation {get;set;}=false;
@@ -79,9 +114,23 @@ public sealed class OversoldConfig
     public OversoldConfig Clone()=>Serialization.Unpack<OversoldConfig>(Serialization.Pack(this));
     public void Validate()
     {
-        if(Injes!=null&&Bins!=null)throw new InvalidOperationException("한 번에 하나의 전략만 사용할 수 있습니다.");
+        if((Injes!=null?1:0)+(Bins!=null?1:0)+(BarReplay?1:0)+(DailyRebound?1:0)+(Penny!=null?1:0)>1)throw new InvalidOperationException("한 번에 하나의 전략만 사용할 수 있습니다.");
+        if(Penny!=null){Penny.Validate();return;}
         if(Bins!=null){Bins.Validate();if(!Bins.Enabled||BinsInitialCashUsd<=0||BinsInitialCashKrw<=0)throw new InvalidOperationException("Bin 사용 여부와 통화별 가상 현금을 확인하세요.");return;}
         if(Injes!=null){Injes.Validate();return;}
+        if(BarReplay)
+        {
+            if(InitialCapital<=0||PlannedInvestment<=0||PlannedInvestment>InitialCapital||CommissionPercent is <0 or >10||
+                TaxPercent is <0 or >10||SlippagePercent is <0 or >10)
+                throw new InvalidOperationException("봉 검증의 투자금과 체결 비용을 확인하세요.");
+            return;
+        }
+        if(DailyRebound)
+        {
+            if(ReboundKrw==null||ReboundUsd==null||!Enum.IsDefined(TakeProfitMode)||ParameterTimeframes is not {Count:0}||MaxEntries>3)
+                throw new InvalidOperationException("낙주 반등은 시장별 비용 설정, 일봉 및 최대 세 번의 매수를 사용합니다.");
+            ReboundKrw.Validate();ReboundUsd.Validate();
+        }
         StrategyParameterValidation.Object(this);
         if(ParameterTimeframes==null)throw new InvalidOperationException("전략 봉 단위가 없습니다.");
         foreach(var (key,frame) in ParameterTimeframes)
@@ -96,8 +145,8 @@ public sealed class OversoldConfig
         try{if(MaPeriods().Length==0||MaPeriods().Any(n=>n<1||n>10000))throw new Exception();}catch{throw new InvalidOperationException("이동평균 기간은 1~10,000의 쉼표 구분 정수로 입력하세요.");}
         try{var r=Ratios();if(r.Length!=MaxEntries||r.Any(x=>x<=0)||r.Sum()!=100)throw new Exception();}catch{throw new InvalidOperationException("분할 비율은 매수 횟수와 길이가 같고 모두 양수이며 합계가 100이어야 합니다.");}
         if(PlannedInvestment>InitialCapital)throw new InvalidOperationException("예정 투자금은 초기 현금 이하여야 합니다.");
-        if(UseTakeProfit1&&UseTakeProfit2&&TakeProfit2Percent<=TakeProfit1Percent)throw new InvalidOperationException("2차 익절 목표는 1차 목표보다 커야 합니다.");
-        if((UseTakeProfit1?TakeProfit1Ratio:0)+(UseTakeProfit2?TakeProfit2Ratio:0)>100)throw new InvalidOperationException("활성 익절 수량 비율 합계는 100 이하여야 합니다.");
+        if((!DailyRebound||TakeProfitMode==ReboundTakeProfit.Split)&&UseTakeProfit1&&UseTakeProfit2&&TakeProfit2Percent<=TakeProfit1Percent)throw new InvalidOperationException("2차 익절 목표는 1차 목표보다 커야 합니다.");
+        if((!DailyRebound||TakeProfitMode==ReboundTakeProfit.Split)&&(UseTakeProfit1?TakeProfit1Ratio:0)+(UseTakeProfit2?TakeProfit2Ratio:0)>100)throw new InvalidOperationException("활성 익절 수량 비율 합계는 100 이하여야 합니다.");
         if(!UseMovingAverageSupport&&!UsePivotSupport&&!UseApproximateVolumeZone)throw new InvalidOperationException("지지 후보를 하나 이상 사용하세요.");
     }
 }

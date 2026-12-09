@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Stock.Desktop.OrderToolsPanel">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Stock.Desktop" x:Class="Stock.Desktop.OrderToolsPanel">
     <TabControl x:Name="OrderTabs" SelectedIndex="{Binding WorkspaceToolTab,Mode=TwoWay}" HorizontalContentAlignment="Stretch">
         <TabControl.ItemsPanel>
             <ItemsPanelTemplate>
@@ -54,11 +54,15 @@
                             <WrapPanel>
                                 <RadioButton Content="일봉" GroupName="ResearchBars" IsChecked="{Binding Research.Daily,Mode=TwoWay}" Padding="8,7" />
                                 <RadioButton Content="지정 봉" GroupName="ResearchBars" IsChecked="{Binding Research.Custom,Mode=TwoWay}" IsVisible="{Binding Online}" IsEnabled="{Binding Research.CanCustom}" Padding="8,7" />
-                                <ComboBox ItemsSource="{Binding Research.Values}" SelectedItem="{Binding Research.Value,Mode=TwoWay}" Width="60" MinWidth="0" IsVisible="{Binding Research.Custom}" />
-                                <ComboBox ItemsSource="{Binding Research.Units}" SelectedItem="{Binding Research.Unit,Mode=TwoWay}" Width="70" MinWidth="0" IsVisible="{Binding Research.Custom}" />
+                                <local:StockComboBox ItemsSource="{Binding Research.Values}" SelectedItem="{Binding Research.Value,Mode=TwoWay}" Width="60" MinWidth="0" IsVisible="{Binding Research.Custom}" />
+                                <local:StockComboBox ItemsSource="{Binding Research.Units}" SelectedItem="{Binding Research.Unit,Mode=TwoWay}" Width="70" MinWidth="0" IsVisible="{Binding Research.Custom}" />
                             </WrapPanel>
                             <TextBlock Text="실행할 전략" Classes="muted" />
-                            <ComboBox ItemsSource="{Binding Strategies.Names}" SelectedItem="{Binding Strategies.Selected,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                            <local:StockComboBox ItemsSource="{Binding Strategies.Names}" SelectedItem="{Binding Strategies.Selected,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                            <WrapPanel Margin="0,6">
+                                <Button Content="시점 자료 JSON 불러오기" Command="{Binding Research.ImportFacts}" Classes="secondary" />
+                                <TextBlock Text="{Binding Research.FactsLabel}" VerticalAlignment="Center" Margin="8,0" />
+                            </WrapPanel>
                             <Button Content="백테스트" Command="{Binding Research.Run}" HorizontalAlignment="Stretch" />
                         </StackPanel>
                     </Border>
@@ -87,9 +91,9 @@
                             </Grid>
                             <Grid ColumnDefinitions="100,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
                                 <TextBlock Text="매수 주기" VerticalAlignment="Center" />
-                                <ComboBox Grid.Column="1" ItemsSource="{Binding Recurring.Frequencies}" DisplayMemberBinding="{Binding Label}" SelectedValueBinding="{Binding Value}" SelectedValue="{Binding Recurring.Frequency,Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,10" />
+                                <local:StockComboBox Grid.Column="1" ItemsSource="{Binding Recurring.Frequencies}" DisplayMemberBinding="{Binding Label}" SelectedValueBinding="{Binding Value}" SelectedValue="{Binding Recurring.Frequency,Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,10" />
                                 <TextBlock Grid.Row="1" Text="매수 시점" VerticalAlignment="Center" />
-                                <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Recurring.Timings}" DisplayMemberBinding="{Binding Label}" SelectedValueBinding="{Binding Value}" SelectedValue="{Binding Recurring.Timing,Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,10" />
+                                <local:StockComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Recurring.Timings}" DisplayMemberBinding="{Binding Label}" SelectedValueBinding="{Binding Value}" SelectedValue="{Binding Recurring.Timing,Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,0,0,10" />
                                 <TextBlock Grid.Row="2" Text="1회 매수 금액" VerticalAlignment="Center" />
                                 <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Recurring.Amount,Mode=TwoWay}" Margin="0,0,0,10" />
                                 <TextBlock Grid.Row="3" Text="초기 투자금" VerticalAlignment="Center" />

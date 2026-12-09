@@ -28,9 +28,16 @@ public sealed record BarDataset(StockItem Stock,PriceBar[] Bars,string Source,Da
     public PriceBar[] CompletedBars=>Bars.Where(b=>b.IsComplete).ToArray();
     public string Description=>$"{Source} · 일봉 {Bars.Length:N0}개 · 한국시간 {RetrievedAt.ToOffset(TimeSpan.FromHours(9)):yyyy.MM.dd HH:mm} 수집";
 }
+public sealed record ScreeningRange(int Count,string Label)
+{
+    public const int All=0;
+    public static IReadOnlyList<ScreeningRange> Options {get;}=[new(10,"10"),new(25,"25"),new(50,"50"),new(100,"100"),new(All,"모두")];
+    public static bool IsIndex(string market)=>market is "S&P500" or "나스닥100" or "S&P500+나스닥100";
+}
 public interface IPublicMarketData
 {
     Task<IReadOnlyList<StockItem>> Search(string name,string region,CancellationToken token);
+    /// <summary>Returns the selected index or up to the requested ranked entries per exchange. Use ScreeningRange.All for every page.</summary>
     Task<IReadOnlyList<StockItem>> Universe(string region,int perExchange,CancellationToken token);
     Task<StockItem> Describe(StockItem stock,CancellationToken token);
     Task<BarDataset> History(StockItem stock,CancellationToken token);
@@ -92,7 +99,10 @@ public sealed partial class PublicMarketData : IPublicMarketData,IMarketOverview
     }
     public async Task<IReadOnlyList<StockItem>> Universe(string region,int perExchange,CancellationToken token)
     {
-        if(region is "S&P500" or "나스닥100" or "S&P500+나스닥100")return await IndexConstituents(region,token);
+        if(perExchange<0)throw new ArgumentOutOfRangeException(nameof(perExchange));
+        if(ScreeningRange.IsIndex(region))return await IndexConstituents(region,token);
+        var all=perExchange==ScreeningRange.All;
+        var requestedSize=all?100:perExchange;
         var stocks=new List<StockItem>();
         var markets=region switch
         {
@@ -104,16 +114,38 @@ public sealed partial class PublicMarketData : IPublicMarketData,IMarketOverview
         };
         foreach(var market in markets)
         {
-            bool kr=market is "KOSPI" or "KOSDAQ";
-            var url=kr?$"https://m.stock.naver.com/api/stocks/marketValue/{market}?page=1&pageSize={perExchange}":$"https://api.stock.naver.com/stock/exchange/{market}/marketValue?page=1&pageSize={perExchange}";
-            var root=await Json(url,token);
-            foreach(var r in root.GetProperty("stocks").EnumerateArray())
+            var domestic=market is "KOSPI" or "KOSDAQ";
+            var exchange=domestic?Exchange.KRX:Enum.Parse<Exchange>(market);
+            var url=domestic?$"https://m.stock.naver.com/api/stocks/marketValue/{market}":$"https://api.stock.naver.com/stock/exchange/{market}/marketValue";
+            var seenPages=new HashSet<string>(StringComparer.Ordinal);
+            var more=false;
+            var page=1;
+            do
             {
-                if(Text(r,"stockEndType")!="stock")continue;
-                var sector=r.TryGetProperty("industryCodeType",out var v)&&v.ValueKind==JsonValueKind.Object?Text(v,"industryGroupKor"):"분류 확인 전";
-                stocks.Add(new(kr?Text(r,"itemCode"):Text(r,"symbolCode"),Text(r,"stockName"),kr?Exchange.KRX:Enum.Parse<Exchange>(market),Text(r,"reutersCode"),sector){Board=kr?market:""});
-            }
-            await Task.Delay(150,token);
+                token.ThrowIfCancellationRequested();
+                var root=await Json($"{url}?page={page}&pageSize={requestedSize}",token);
+                var rows=root.GetProperty("stocks");
+                if(all)
+                {
+                    var number=root.GetProperty("page").GetInt32();
+                    var size=root.GetProperty("pageSize").GetInt32();
+                    var total=root.GetProperty("totalCount").GetInt32();
+                    var offset=(long)(page-1)*size;
+                    var count=rows.GetArrayLength();
+                    if(number!=page||size!=requestedSize||total<0||count!=Math.Clamp(total-offset,0,size)||
+                        count>0&&!seenPages.Add(string.Join(',',rows.EnumerateArray().Select(r=>Text(r,"reutersCode")))))
+                        throw new InvalidOperationException($"{market} 전체 종목 목록의 페이지가 누락되었거나 반복됩니다. 다시 조회하세요.");
+                    more=offset+count<total;
+                }
+                foreach(var row in rows.EnumerateArray())
+                {
+                    if(Text(row,"stockEndType")!="stock")continue;
+                    var sector=row.TryGetProperty("industryCodeType",out var industry)&&industry.ValueKind==JsonValueKind.Object?Text(industry,"industryGroupKor"):"분류 확인 전";
+                    stocks.Add(new(Text(row,domestic?"itemCode":"symbolCode"),Text(row,"stockName"),exchange,Text(row,"reutersCode"),sector){Board=domestic?market:""});
+                }
+                page++;
+                await Task.Delay(150,token);
+            }while(more);
         }
         return stocks.DistinctBy(s=>s.Key).ToArray();
     }
@@ -136,12 +168,12 @@ public sealed partial class PublicMarketData : IPublicMarketData,IMarketOverview
         if(stock.Exchange==Exchange.KRX)
         {
             var xml=await Get($"https://fchart.stock.naver.com/sise.nhn?timeframe=day&count=1500&requestType=0&symbol={Uri.EscapeDataString(stock.Symbol)}",token);
-            bars=ParseNaver(xml);source="네이버 공개 일봉";
+            bars=ParseNaver(xml);source="과거 일봉";
         }
         else
         {
             var root=await Json($"https://api.stock.naver.com/chart/foreign/item/{Uri.EscapeDataString(stock.ProviderCode)}?periodType=month&range=120",token);
-            bars=ParseNaverForeignDaily(root);source="네이버 미국 공개 일봉 · StockViewer와 동일 종목 식별자 · USD";
+            bars=ParseNaverForeignDaily(root);source="미국 과거 일봉 · USD";
         }
         // Display the provider's latest candle, but never use an unfinished session in research.
         var now=DateTimeOffset.UtcNow;

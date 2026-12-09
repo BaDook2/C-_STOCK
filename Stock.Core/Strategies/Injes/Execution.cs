@@ -65,6 +65,7 @@ public sealed class InjesSession
     private readonly object gate=new();private readonly InjesStrategyDefinition definition;private readonly IStrategyFactory factory;
     private readonly object effective;
     private readonly InjesMarketAmounts amounts;
+    private readonly PennyEntryEvidence? penny;
     private readonly IStrategyExecutionAdapter execution;private readonly Dictionary<string,Row> rows=[];
     private readonly HashSet<string> submitted=[],episodes=[];private readonly Dictionary<string,StrategySignal> evidence=[];
     private readonly Action<StrategyEvaluationResult>? sink;private int fillsRead,orderSequence;private bool enabled,stopped,needsReconciliation;private DateTimeOffset enabledAt;
@@ -79,14 +80,14 @@ public sealed class InjesSession
     public StrategyEvaluationResult? Latest(string symbol){lock(gate)return rows.GetValueOrDefault(symbol)?.Latest;}
     public bool RequiresClockPulse(DateTimeOffset now)
     {lock(gate)return execution.Orders.Any(o=>o.Active&&o.State!=OrderState.Unknown)||execution.Positions.Values.Any(p=>p.Quantity>0&&p.OpenedAt is {} opened&&now<=opened.AddSeconds(amounts.Common.MaxHoldingSeconds));}
-    public InjesSession(InjesStrategyDefinition definition,IEnumerable<Instrument> instruments,IStrategyExecutionAdapter execution,Action<StrategyEvaluationResult>? sink=null,InjesSessionCheckpoint? checkpoint=null)
+    public InjesSession(InjesStrategyDefinition definition,IEnumerable<Instrument> instruments,IStrategyExecutionAdapter execution,Action<StrategyEvaluationResult>? sink=null,InjesSessionCheckpoint? checkpoint=null,PennyEntryEvidence? penny=null)
     {
         this.definition=definition.Snapshot();factory=StrategyRegistry.Injes.Get(definition.StrategyId);this.execution=execution;this.sink=sink;
         if(execution.IsLive)throw new InvalidOperationException("Inje 실계좌 실행은 잠겨 있습니다. 가상/리플레이 어댑터를 사용하세요.");
         var targets=instruments.ToArray();
         if(InjesMarkets.AccountCurrency(targets)!=execution.Currency)
             throw new InvalidOperationException("종목 통화와 가상 계좌 통화가 일치하지 않습니다.");
-        amounts=new(this.definition,execution.Currency);
+        amounts=new(this.definition,execution.Currency);this.penny=penny;
         if(checkpoint==null&&(execution.Orders.Any(o=>o.Active)||execution.Positions.Values.Any(p=>p.Quantity>0)))throw new InvalidOperationException("미체결/보유가 남은 계좌에서 전략을 교체할 수 없습니다.");
         effective=factory.Resolve(this.definition);
         foreach(var i in targets){if(!rows.TryAdd(i.Key,new(i,new(i,amounts.Policy,factory.RequiredWindows(effective)),factory.Create(this.definition,execution.Currency))))throw new InvalidOperationException("종목을 중복 없이 지정하세요.");}
@@ -172,6 +173,10 @@ public sealed class InjesSession
             // Invalidations outrank time, liquidity and profit; target quoting is deliberately last.
             if(strategy.Type==SignalType.Exit&&strategy.Reason is "CrashLowInvalidated" or "SupportBreak")exit=strategy;
             if(exit==null&&strategy.Type==SignalType.Exit&&strategy.Reason!="QuoteTarget")exit=strategy;
+            if(exit==null&&penny!=null&&definition.StrategyId=="quote-scalping"&&penny.Options.QuoteSupportBreakPercent>0&&
+                row.Entry.Metrics.GetValueOrDefault("entryBid") is {} support&&f.FreshTrade&&
+                f.Price<=support*(1-penny.Options.QuoteSupportBreakPercent/100))
+                exit=new(SignalType.Exit,"SupportBreak",row.Entry.EpisodeId,[],new Dictionary<string,decimal?>());
             if(exit==null&&f.FreshTrade&&f.Price>=take)exit=new(SignalType.Exit,"TakeProfit",row.Entry.EpisodeId,[],new Dictionary<string,decimal?>());
             if(exit==null&&strategy.Type==SignalType.Exit)exit=strategy;
             if(exit!=null){Exit(row,exit,f,active,market,now);return;}
@@ -180,7 +185,7 @@ public sealed class InjesSession
         if(active.Length>0)
         {
             row.State=StrategyState.BuyPending;
-            var unsafeEntry=CommonConditions(f,now).Any(c=>c.Name!="Risk.ConcurrentPositions"&&c.Outcome is EvaluationOutcome.Failed or EvaluationOutcome.MissingData);
+            var unsafeEntry=CommonConditions(row.Instrument,f,now).Any(c=>c.Name!="Risk.ConcurrentPositions"&&c.Outcome is EvaluationOutcome.Failed or EvaluationOutcome.MissingData);
             var pending=row.Runtime.Evaluate(new(row.Instrument,f,market,null,active.Any(o=>o.Buy),row.PendingEvidence,now));
             if(unsafeEntry||pending.Type==SignalType.CancelEntry){foreach(var o in active.Where(o=>o.Buy))execution.Cancel(o,now);row.Runtime.ResetCandidate();}
             Publish(row,StrategyIntent.Hold("미체결/취소 확인 대기"),market,now,false);return;
@@ -209,6 +214,11 @@ public sealed class InjesSession
         var exposure=execution.Positions.Values.Sum(p=>p.Quantity*p.AveragePrice)+execution.ReservedCash;
         var remainingRisk=RemainingRiskBudget();
         var quantity=price is >0?InjesPositionSizing.Quantity(c,amounts.Policy,price.Value,execution.Cash-execution.ReservedCash,amounts.Policy.MaximumExposureCash-exposure,protective,remainingRisk):0;
+        if(penny!=null&&definition.StrategyId=="support-zone"&&quantity>0)
+        {
+            var available=Math.Min(f.AskSize??0,f.BidSize??0)*amounts.Policy.ParticipationPercent/100;
+            if(quantity>decimal.Floor(available))checks.Add("Risk.SupportDepthInsufficient");
+        }
         if(quantity<=0)checks.Add("Risk.QuantityZero");
         var enriched=new Dictionary<string,decimal?>(intent.Metrics){{"feeRate",amounts.Policy.FeePercent/100},{"taxRate",amounts.Policy.TaxPercent/100},{"slippageRate",amounts.Policy.SlippagePercent/100},{"executionCost",amounts.Policy.ConservativeExecutionCost},{"expectedNetPerShare",expectedNet},{"remainingRiskBudget",remainingRisk},{"orderQuantity",quantity},{"protectiveStop",protective}};
         intent=intent with{Metrics=enriched,PlannedPrice=price};
@@ -238,16 +248,27 @@ public sealed class InjesSession
     }
     private IEnumerable<string> EntryBlocks(Row row,InjesFeatures f,DateTimeOffset now)
     {
-        foreach(var condition in CommonConditions(f,now))if(condition.Outcome is EvaluationOutcome.Failed or EvaluationOutcome.MissingData)yield return condition.Name+(condition.Outcome==EvaluationOutcome.MissingData?": MissingData":"");
+        foreach(var condition in CommonConditions(row.Instrument,f,now))if(condition.Outcome is EvaluationOutcome.Failed or EvaluationOutcome.MissingData)yield return condition.Name+(condition.Outcome==EvaluationOutcome.MissingData?": MissingData":"");
     }
-    private StrategyCondition[] CommonConditions(InjesFeatures f,DateTimeOffset now)
+    private StrategyCondition[] CommonConditions(Instrument instrument,InjesFeatures f,DateTimeOffset now)
     {
         var c=amounts.Common;var p=amounts.Policy;var result=new List<StrategyCondition>();
         void Check(string key,bool? passed,string detail)=>result.Add(new(key,passed==null?EvaluationOutcome.MissingData:passed.Value?EvaluationOutcome.Passed:EvaluationOutcome.Failed,detail));
         void Disabled(string key,string detail)=>result.Add(new(key,EvaluationOutcome.Disabled,detail));
-        Check("Universe.Price",f.Price==null?null:f.Price>=c.MinPrice&&f.Price<=c.MaxPrice,$"{f.Price} {execution.Currency} / {c.MinPrice}~{c.MaxPrice}");
+        Check("Universe.Price",f.Price==null?null:f.Price>=c.MinPrice&&(penny==null?f.Price<=c.MaxPrice:f.Price<c.MaxPrice),$"{f.Price} {execution.Currency} / {c.MinPrice}~{c.MaxPrice}");
         if(c.MaxMarketCap is {} cap)Check("Universe.MarketCap",f.Reference?.MarketCap is {} capValue?capValue<=cap:null,$"{f.Reference?.MarketCap} <= {cap} {execution.Currency}");else Disabled("Universe.MarketCap","필터 OFF; 값을 안전/0으로 대체하지 않음");
         if(c.MaxFloat is {} limit)Check("Universe.Float",f.Reference?.Float is {} floatValue?floatValue<=limit:null,$"{f.Reference?.Float} <= {limit}주");else Disabled("Universe.Float","필터 OFF; 값 없음 허용");
+        if(penny!=null)
+        {
+            if(penny.Options.RequireRank)
+            {
+                var ranking=penny.Ranking(instrument,now);
+                Check("Universe.SearchRank",ranking.Passed,ranking.Description);
+            }
+            if(definition.StrategyId=="quote-scalping")
+                Check("Attention.DayGain",f.DayGainPercent is {} gain?gain>=penny.Options.MinimumQuoteGain:null,
+                    $"당일 상승률 {penny.Options.MinimumQuoteGain}% 이상");
+        }
         Check("Universe.DailyTradingValue",f.Reference?.DailyTradingValue is {} tradingValue?tradingValue>=c.MinDailyTradingValue:null,$"{f.Reference?.DailyTradingValue} >= {c.MinDailyTradingValue} {execution.Currency}");
         Check("Risk.TradeFresh",f.FreshTrade?true:null,"신선한 정상 체결 및 시각");Check("Risk.QuoteFresh",f.FreshQuote?true:null,"신선한 정상 양방향 호가·잔량");
         Check("Risk.ExecutableDepth",f.BidSize==null||f.AskSize==null?null:f.BidSize>0&&f.AskSize>0,"매수·보호 매도 가능한 최우선 잔량이 모두 양수");
@@ -308,8 +329,8 @@ public sealed class InjesSession
         void AddEvidence(string kind,MarketEvent? point){if(point!=null)data.Add(new(kind,point.ExchangeTime,point.ReceivedTime,point.AvailableAt??point.ReceivedTime,point.Source,point.Sequence));}
         AddEvidence("Trade",features?.LastTrade);AddEvidence("Quote",features?.LastQuote);
         if(features?.Reference is {} reference)data.Add(new("Reference",reference.KnownAt,reference.KnownAt,reference.KnownAt,"POINT_IN_TIME_REFERENCE",0));
-        var metrics=new Dictionary<string,decimal?>(intent.Metrics){["dayGainPercent"]=features?.DayGainPercent,["rvol"]=features?.Rvol,["spreadPercent"]=features?.SpreadPercent,["spreadTicks"]=features?.SpreadTicks,["dailyTradingValue"]=features?.Reference?.DailyTradingValue,["marketCap"]=features?.Reference?.MarketCap,["float"]=features?.Reference?.Float};
-        var common=CommonConditions(features??Features(row,now),now);
+        var metrics=new Dictionary<string,decimal?>(intent.Metrics){["dayGainPercent"]=features?.DayGainPercent,["rvol"]=features?.Rvol,["spreadPercent"]=features?.SpreadPercent,["spreadTicks"]=features?.SpreadTicks,["dailyTradingValue"]=features?.Reference?.DailyTradingValue,["marketCap"]=features?.Reference?.MarketCap,["float"]=features?.Reference?.Float,["entryBid"]=features?.Bid};
+        var common=CommonConditions(row.Instrument,features??Features(row,now),now);
         var allConditions=intent.Conditions.Concat(common).ToArray();
         var signal=new StrategySignal(definition.FamilyId,definition.StrategyId,row.Instrument.Key,id,intent.Type,row.LastFeatures?.Price,now,intent.Reason,market?.ExchangeTime??now,market?.ReceivedTime??now,now,market?.Source??"CLOCK",market?.Sequence??0,allConditions,metrics,allowed,blocks??[],intent.EpisodeId,intent.PlannedPrice,intent.OrderKind,intent.MaxChasePercent,intent.ProtectivePrice){RiskApproved=riskApproved||intent.Type==SignalType.Exit&&allowed,UsedObservations=data.ToArray(),SupportCluster=intent.SupportCluster};
         if(intent.Type is SignalType.Enter or SignalType.Exit or SignalType.CancelEntry){signals.Add(signal);if(signals.Count>100000)throw new InvalidOperationException("판단 보존 한도 초과, 세션 분할 필요");}

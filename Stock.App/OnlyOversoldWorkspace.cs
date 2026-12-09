@@ -77,7 +77,7 @@ public sealed partial class WorkspaceViewModel
             var duplicateCount=marketEntries.Length-items.Length;var outsideMarketCount=sectorEntries.Length-marketEntries.Length;
             source=$"관심그룹 {groups.Length:N0}개 · 중복 {duplicateCount:N0}개 제외 · 선택시장 밖 {outsideMarketCount:N0}개 제외";
         }
-        else{if(Catalog.Count==0||catalogRegion!=ScreeningMarketSelection||catalogSize!=ScreeningSize)await LoadCatalog();items=Catalog.Where(s=>MatchesScreeningMarket(s)&&(Sector=="전체"||s.Sector==Sector)).DistinctBy(s=>s.Key).ToArray();source=ScreeningMarketSelection+(IsForeignScreening?" 현재 지수 구성 종목 · 금액 USD · 과거 편입/편출 미반영":" 현재 상위 목록 · 과거 전체시장 아님");}
+        else{if(Catalog.Count==0||catalogRegion!=ScreeningMarketSelection||catalogSize!=ScreeningSize)await LoadCatalog();items=Catalog.Where(s=>MatchesScreeningMarket(s)&&(Sector=="전체"||s.Sector==Sector)).DistinctBy(s=>s.Key).ToArray();source=MarketCatalogDescription+" · 과거 편입·편출 미반영";}
         store.State("oversold-screen-bars",new ScreeningBarPreference(ScreenDaily,ScreenBarValue,ScreenBarUnit));store.State("oversold-screen-period",new ScreeningPeriodPreference(ScreenFrom!.Value,ScreenTo!.Value));Matches.Clear();using var screeningStop=CancellationTokenSource.CreateLinkedTokenSource(Token);var token=screeningStop.Token;bool storageFailure=false;int done=0,missing=0,unsupported=0;long dataMilliseconds=0,calculationMilliseconds=0;var generation=++screeningGeneration;var elapsed=System.Diagnostics.Stopwatch.StartNew();
         var run=OversoldScreeningRun.Start(items,cfg,spec,DateTimeOffset.UtcNow,first,last,SelectedOversoldPreset) with{FactsJson=Serialization.Pack(facts)};PublishScreening(run);SetRegularScreeningRunning(true);
         try

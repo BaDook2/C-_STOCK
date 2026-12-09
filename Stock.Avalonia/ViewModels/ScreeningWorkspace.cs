@@ -36,15 +36,18 @@ public sealed class ScreeningWorkspace:Bindable
     public ObservableCollection<string> Sectors {get;}=["전체"];
     public string Sector {get=>sector;set=>Set(ref sector,value??"전체");}
     public string[] Markets {get;}=["코스피","코스닥","코스피+코스닥","S&P500","나스닥100","S&P500+나스닥100"];
-    public int[] TopCounts {get;}=[10,25,50,100];
-    public int TopCount {get;set;}=10;
-    public string Market {get=>market;set{if(value==null)return;if(Set(ref market,value)){Sector="전체";ModeChanged();}}}
+    public IReadOnlyList<ScreeningRange> TopCounts=>ScreeningRange.Options;
+    public bool IsIndexMarket=>ScreeningRange.IsIndex(Market);
+    private int topCount=10;
+    public int TopCount {get=>topCount;set=>Set(ref topCount,value);}
+    private int CatalogCount=>IsIndexMarket?ScreeningRange.All:TopCount;
+    public string Market {get=>market;set{if(value==null)return;if(Set(ref market,value)){Sector="전체";Changed(nameof(IsIndexMarket));ModeChanged();}}}
     public bool UseWatchlist {get=>useWatchlist;set{Set(ref useWatchlist,value);Changed(nameof(UseMarketTop));}}
     public bool UseMarketTop {get=>!UseWatchlist;set{if(value)UseWatchlist=false;}}
     public StrategyEditor Strategies=>strategies;
     public DateTime? From {get;set;}=DateTime.Today.AddDays(-7);
     public DateTime? To {get;set;}=DateTime.Today;
-    public bool CanCustom=>online()&&customAvailable()&&Market is "코스피" or "코스닥" or "코스피+코스닥";
+    public bool CanCustom=>online()&&customAvailable()&&!strategies.UseRebound&&!strategies.UsePenny&&Market is "코스피" or "코스닥" or "코스피+코스닥";
     public bool Daily {get=>!CanCustom||daily;set{daily=value;Changed();Changed(nameof(Custom));}}
     public bool Custom {get=>CanCustom&&!Daily;set{if(value&&!CanCustom){Notice?.Invoke("국내 분봉을 지원하는 온라인 계좌가 필요합니다.");return;}Daily=!value;}}
     public string[] Units {get;}=["분","시간"];
@@ -81,16 +84,23 @@ public sealed class ScreeningWorkspace:Bindable
     // One in-memory list backs both screening modes and the WPF-style sector selector.
     internal async Task<StockItem[]> Catalog(string requestedMarket,int top,CancellationToken token,bool refresh=false)
     {
+        if(ScreeningRange.IsIndex(requestedMarket))top=ScreeningRange.All;
         var now=services.Clock();if(!refresh&&catalogMarket==requestedMarket&&catalogTop==top&&now>=catalogAt&&now-catalogAt<TimeSpan.FromMinutes(5))return catalog;
         var items=(await services.MarketData.Universe(requestedMarket,top,token)).Where(s=>Matches(s,requestedMarket)).DistinctBy(s=>s.Key).ToArray();token.ThrowIfCancellationRequested();
         catalog=items;catalogMarket=requestedMarket;catalogTop=top;catalogAt=services.Clock();
-        if(Market==requestedMarket&&TopCount==top){var priorSector=Sector;Sectors.Clear();Sectors.Add("전체");foreach(var name in items.Select(s=>s.Sector).Where(s=>!string.IsNullOrWhiteSpace(s)).Distinct().Order())Sectors.Add(name);sector=Sectors.Contains(priorSector)?priorSector:"전체";Changed(nameof(Sector));}
+        if(Market==requestedMarket&&CatalogCount==top){var priorSector=Sector;Sectors.Clear();Sectors.Add("전체");foreach(var name in items.Select(s=>s.Sector).Where(s=>!string.IsNullOrWhiteSpace(s)).Distinct().Order())Sectors.Add(name);sector=Sectors.Contains(priorSector)?priorSector:"전체";Changed(nameof(Sector));}
         return items;
     }
     private async Task LoadCatalogForDisplay()
     {
         cancellation?.Cancel();cancellation=new();var token=cancellation.Token;Busy=true;
-        try{var items=await Catalog(Market,TopCount,token,refresh:true);Status=$"{items.Length:N0}개 종목 준비 · 현재 상위/지수 목록 · 과거 편입·편출 미반영";}
+        try
+        {
+            var requestedMarket=Market;var top=CatalogCount;
+            Status=$"{requestedMarket} 종목 목록 조회 중…";
+            var items=await Catalog(requestedMarket,top,token,refresh:true);
+            Status=$"{items.Length:N0}개 종목 준비 · {requestedMarket} {(top==ScreeningRange.All?"현재 전체 목록":$"현재 시장별 상위 {top}")} · 과거 편입·편출 미반영";
+        }
         catch(OperationCanceledException) when(token.IsCancellationRequested){Status="목록 조회 취소";}
         catch(Exception ex) when(ex is not OutOfMemoryException){Status=OperationError.Describe(ex);Notice?.Invoke(Status);}
         finally{Busy=false;}
@@ -100,25 +110,43 @@ public sealed class ScreeningWorkspace:Bindable
     private static bool Matches(StockItem stock,string market)=>market switch{"코스피"=>stock.Board=="KOSPI","코스닥"=>stock.Board=="KOSDAQ","코스피+코스닥"=>stock.Exchange==Exchange.KRX,_=>stock.Exchange!=Exchange.KRX};
     private async Task Execute()
     {
-        cancellation?.Dispose();cancellation=new();var token=cancellation.Token;Busy=true;var storageFailure=false;
+        cancellation?.Dispose();cancellation=new();var token=cancellation.Token;Busy=true;var storageFailure=false;var runStarted=false;
         try
         {
             if(From==null||To==null||From>To||To.Value.Date>DateTime.Today)throw new InvalidOperationException("스크리닝 기간의 순서와 미래 날짜를 확인하세요.");
-            var first=DateOnly.FromDateTime(From.Value);var last=DateOnly.FromDateTime(To.Value);var strategyName=strategies.Selected;var selectedMarket=Market;var selectedSector=Sector;var top=TopCount;var watch=UseWatchlist;var config=strategies.Current();var facts=Serialization.Unpack<HistoricalFacts>(factsJson());facts.Validate();
+            var first=DateOnly.FromDateTime(From.Value);var last=DateOnly.FromDateTime(To.Value);var strategyName=strategies.Selected;var selectedMarket=Market;var selectedSector=Sector;var top=CatalogCount;var watch=UseWatchlist;var completeMarket=!watch&&top==ScreeningRange.All;var config=strategies.Current();var facts=Serialization.Unpack<HistoricalFacts>(factsJson());facts.Validate();
             BarSpecification? specification=Daily?null:new(int.Parse(Value),Unit=="분"?BarUnit.Minute:BarUnit.Hour);
-            Status="대상 종목 조회 중…";var items=(watch?watchTargets():await Catalog(selectedMarket,top,token)).Where(s=>Matches(s,selectedMarket)&&(selectedSector=="전체"||s.Sector==selectedSector)).DistinctBy(s=>s.Key).ToArray();
+            Status=completeMarket?$"{selectedMarket} 전체 종목 목록 조회 중…":"대상 종목 조회 중…";var items=(watch?watchTargets():await Catalog(selectedMarket,top,token)).Where(s=>Matches(s,selectedMarket)&&(selectedSector=="전체"||s.Sector==selectedSector)).DistinctBy(s=>s.Key).ToArray();
             if(items.Length==0)throw new InvalidOperationException("선택한 시장/관심그룹에 스크리닝할 종목이 없습니다.");
-            Snapshot=OversoldScreeningRun.Start(items,config,specification,DateTimeOffset.UtcNow,first,last,strategyName) with{FactsJson=Serialization.Pack(facts)};Rows.Clear();Selected=null;Funnel.Clear();int done=0;
+            Snapshot=OversoldScreeningRun.Start(items,config,specification,DateTimeOffset.UtcNow,first,last,strategyName) with{FactsJson=Serialization.Pack(facts)};Rows.Clear();Selected=null;Funnel.Clear();int done=0,candidates=0;
+            runStarted=true;
+            Status=$"대상 {items.Length:N0}개 · 검사 중…";
+            RefreshFunnel();
+            Task<ScreeningObservation> EvaluateSource(StockItem stock)=>Task.Run(()=>config.Bins!=null
+                ?Stock.Core.Strategies.Bins.BinsResearchBridge.Screen(stock,config,Stock.Core.Strategies.Bins.BinsResearchBridge.Read(services.Store,stock,first,last),token)
+                :Stock.Core.Strategies.Injes.InjesResearchBridge.Screen(stock,config,Stock.Core.Strategies.Injes.InjesResearchBridge.Read(services.Store,stock,first,last),first,last,token,facts),token);
             using var gate=new SemaphoreSlim(4);
             async Task<(ScreeningObservation Row,PreparedResearchData? Data)> Evaluate(StockItem stock)
             {
                 await gate.WaitAsync(token);
                 try
                 {
-                    var data=await history.Get(stock,config,facts,specification,first,last,token);var now=DateTimeOffset.UtcNow;
-                    var bars=data.Bars??data.Dataset.CompletedBars.Select((b,index)=>new StrategyBar(b,b.Time,b.Time,index,facts.TradingValue(stock.Symbol,DailyDates.Of(b),b.Time),data.Dataset.Source)).ToArray();
-                    var result=await Task.Run(()=>config.Bins!=null?Stock.Core.Strategies.Bins.BinsResearchBridge.Screen(stock,config,Stock.Core.Strategies.Bins.BinsResearchBridge.Read(services.Store,stock,first,last),token):Stock.Core.Strategies.Injes.InjesResearchBridge.Screen(stock,config,Stock.Core.Strategies.Injes.InjesResearchBridge.Read(services.Store,stock,first,last),first,last,token),token);
-                    return(result,data);
+                    if(config.DailyRebound)
+                    {
+                        var prepared=await history.Get(stock,config,facts,null,first,last,token);
+                        var observed=await Task.Run(()=>OversoldScreeningEngine.Screen(prepared.Dataset,config,first,last,prepared.Facts,token),token);
+                        return(observed,prepared);
+                    }
+                    if(config.BarReplay)
+                    {
+                        var prepared=await history.Get(stock,config,facts,specification,first,last,token);
+                        var observed=await Task.Run(()=>BarReplayResearch.Screen(prepared.Dataset,first,last,prepared.Specification,prepared.Bars,services.Clock()),token);
+                        return(observed,prepared);
+                    }
+                    var result=completeMarket||config.Penny!=null?await EvaluateSource(stock):null;
+                    if(result is {InjesEvaluation:null,BinsEvaluation:null})return(result,null);
+                    var data=await history.Get(stock,config,facts,specification,first,last,token);
+                    return(result??await EvaluateSource(stock),data);
                 }
                 catch(OperationCanceledException) when(token.IsCancellationRequested){throw;}catch(StorageException){throw;}
                 catch(Exception ex) when(ex is not OutOfMemoryException){return(ScreeningObservation.Missing(stock,OperationError.Describe(ex)),null);}
@@ -131,23 +159,31 @@ public sealed class ScreeningWorkspace:Bindable
                 {
                     var current=await completed;token.ThrowIfCancellationRequested();Snapshot=Snapshot.Append(current.Row);done++;
                     if(current.Data!=null)services.Store.State("desktop-screen-data:"+Snapshot.Id+":"+current.Row.Stock.Key,current.Data);
-                    RefreshRows();RefreshFunnel();Status=$"전체 {items.Length:N0}개 중 {done:N0}번째 · {current.Row.Stock.Name} · 후보 {Snapshot.FinalCandidates.Length:N0}개";
+                    if(current.Row.Candidate)candidates++;
+                    if(ShowAll||current.Row.Candidate)Rows.Add(new(current.Row));
+                    if(!completeMarket||done%25==0||done==items.Length)
+                    {
+                        RefreshFunnel();
+                        Status=$"전체 {items.Length:N0}개 중 {done:N0}번째 · {current.Row.Stock.Name} · 후보 {candidates:N0}개";
+                    }
                 }
             }
             catch{cancellation.Cancel();throw;}
             finally{try{await Task.WhenAll(pending);}catch{ /* Preserve the original completion/cancel/storage failure. */ }}
             Snapshot=Snapshot with{Status="완료"};Status+=" · 완료";
         }
-        catch(OperationCanceledException) when(token.IsCancellationRequested){if(Snapshot!=null)Snapshot=Snapshot with{Status="취소 · 완료한 종목 유지"};Status="스크리닝 취소 · 완료한 종목은 열람할 수 있습니다.";}
+        catch(OperationCanceledException) when(token.IsCancellationRequested){if(runStarted&&Snapshot!=null){Snapshot=Snapshot with{Status="취소 · 완료한 종목 유지"};RefreshFunnel();}Status="스크리닝 취소 · 완료한 종목은 열람할 수 있습니다.";}
         catch(StorageException ex){storageFailure=true;Status="저장소 오류 · 스크리닝 중지";Notice?.Invoke(ex.Message);}
-        catch(Exception ex) when(ex is not OutOfMemoryException){if(Snapshot!=null)Snapshot=Snapshot with{Status="실패 · 완료한 종목 유지"};Status=OperationError.Describe(ex);Notice?.Invoke(Status);}
-        finally{Busy=false;if(Snapshot!=null&&!storageFailure)try{services.Store.State("desktop-screen:"+Snapshot.Id,Snapshot);Changed(nameof(SnapshotLabel));Completed?.Invoke(Snapshot);}catch(StorageException ex){Status="저장소 오류 · 결과 보관 실패";Notice?.Invoke(ex.Message);}}
+        catch(Exception ex) when(ex is not OutOfMemoryException){if(runStarted&&Snapshot!=null){Snapshot=Snapshot with{Status="실패 · 완료한 종목 유지"};RefreshFunnel();}Status=OperationError.Describe(ex);Notice?.Invoke(Status);}
+        finally{Busy=false;if(runStarted&&Snapshot!=null&&!storageFailure)try{services.Store.State("desktop-screen:"+Snapshot.Id,Snapshot);Changed(nameof(SnapshotLabel));Completed?.Invoke(Snapshot);}catch(StorageException ex){Status="저장소 오류 · 결과 보관 실패";Notice?.Invoke(ex.Message);}}
     }
     private void RefreshRows()
     {
         if(Snapshot==null){Rows.Clear();return;}var wanted=Snapshot.Results.Where(r=>ShowAll||r.Candidate).ToArray();
-        foreach(var old in Rows.Where(r=>!wanted.Any(w=>w.Stock.Key==r.Observation.Stock.Key)).ToArray())Rows.Remove(old);
-        foreach(var row in wanted)if(!Rows.Any(r=>r.Observation.Stock.Key==row.Stock.Key))Rows.Add(new(row));
+        var wantedKeys=wanted.Select(r=>r.Stock.Key).ToHashSet();
+        foreach(var old in Rows.Where(r=>!wantedKeys.Contains(r.Observation.Stock.Key)).ToArray())Rows.Remove(old);
+        var existing=Rows.Select(r=>r.Observation.Stock.Key).ToHashSet();
+        foreach(var row in wanted)if(existing.Add(row.Stock.Key))Rows.Add(new(row));
     }
     private void RefreshFunnel(){Funnel.Clear();if(Snapshot!=null)foreach(var step in Snapshot.Funnel())Funnel.Add(step);}
     private async Task OpenSelected()

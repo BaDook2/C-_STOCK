@@ -86,7 +86,7 @@ public sealed partial class WorkspaceViewModel
                 if(generation!=dailyGeneration||selected?.Key!=stock.Key)return;
                 minuteBars=loaded.OrderBy(b=>b.Time).DistinctBy(b=>b.Time).TakeLast(20000).ToArray();minuteStock=stock.Key;
             }
-            TickStatus=minuteBars.Length==0?"분봉 데이터가 없습니다.":$"{(IsOffline?"네이버 KRX 공개":broker!.Name+" 공식")} 1분봉 {minuteBars.Length:N0}개 · 마지막 {minuteBars[^1].KoreaTime}"+(IsOffline?" · 진행봉 가격은 현재가 관측, 거래량은 분봉 조회값":"");
+            TickStatus=minuteBars.Length==0?"분봉 데이터가 없습니다.":$"{(IsOffline?"KRX":broker!.Name+" 공식")} 1분봉 {minuteBars.Length:N0}개 · 마지막 {minuteBars[^1].KoreaTime}"+(IsOffline?" · 진행봉 가격은 현재가 관측, 거래량은 분봉 조회값":"");
         }
         catch(OperationCanceledException) when(!operationToken.IsCancellationRequested&&!apiToken.IsCancellationRequested){minuteBars=[];TickStatus="분봉 응답 시간이 15초를 넘었습니다. 잠시 후 다시 선택하거나 API 조회 권한을 확인하세요.";}
         catch(OperationCanceledException){TickStatus="분봉 불러오기를 중지했습니다.";throw;}

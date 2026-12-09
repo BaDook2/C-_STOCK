@@ -5,7 +5,10 @@ namespace Stock.Core.Strategies.Injes;
 
 public sealed record InjesReplayRequest(InjesStrategyDefinition Definition,Instrument[] Instruments,InjesObservation[] Events,
     DateTimeOffset From,DateTimeOffset To,decimal InitialCash,string Source,bool OriginalTradeEvents,bool OriginalReceiveTimes,
-    bool SyntheticFixture=false,int ClockIntervalMilliseconds=250);
+    bool SyntheticFixture=false,int ClockIntervalMilliseconds=250)
+{
+    public PennyEntryEvidence? PennyEvidence {get;init;}
+}
 public sealed record InjesClosedTrade(string Symbol,DateTimeOffset EnteredAt,DateTimeOffset ExitedAt,decimal RealizedProfit,double HoldingSeconds);
 public sealed record InjesPerformance(int Trades,int OpenPositions,decimal RealizedProfit,decimal UnrealizedProfit,decimal NetReturnPercent,
     decimal? WinRate,decimal? AverageWin,decimal? AverageLossAbsolute,decimal? PayoffRatio,decimal? ProfitFactor,bool InfiniteProfitFactor,
@@ -22,7 +25,7 @@ public sealed class InjesReplayEngine
         var r=request;var definition=r.Definition.Snapshot();
         if(r.From>=r.To||r.To>DateTimeOffset.UtcNow||r.InitialCash<=0||r.ClockIntervalMilliseconds is <1 or >60000||!r.OriginalTradeEvents||!r.OriginalReceiveTimes||string.IsNullOrWhiteSpace(r.Source))throw new InvalidOperationException("원본 체결·수신시각과 유효한 기간·현금·자료 출처가 필요합니다. OHLCV를 틱으로 대체하지 않습니다.");
         var currency=InjesMarkets.AccountCurrency(r.Instruments);
-        var execution=new InjesPaperExecution(r.InitialCash,definition.ExecutionPolicy,currency:currency);var session=new InjesSession(definition,r.Instruments,execution);
+        var execution=new InjesPaperExecution(r.InitialCash,definition.ExecutionPolicy,currency:currency);var session=new InjesSession(definition,r.Instruments,execution,penny:r.PennyEvidence);
         session.SetEntriesEnabled(true,r.From.AddTicks(-1));var now=r.From;var interval=TimeSpan.FromMilliseconds(r.ClockIntervalMilliseconds);
         foreach(var row in r.Events.Select((e,i)=>(e,i)).OrderBy(x=>x.e.KnownAt).ThenBy(x=>x.i))
         {

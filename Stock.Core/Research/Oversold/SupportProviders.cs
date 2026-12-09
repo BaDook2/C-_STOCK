@@ -57,7 +57,9 @@ public sealed class ApproximateVolumeZoneProvider:ISupportProvider
     public IReadOnlyList<ApproximateBin> Allocate(IReadOnlyList<PriceBar> history,OversoldConfig c)
     {
         var bars=history.TakeLast(c.VolumeZoneLookbackDays).ToArray();if(bars.Length==0)return [];
-        var low=bars.Min(b=>b.Low);var high=bars.Max(b=>b.High);var tick=new Instrument("005930",Exchange.KRX).Tick(bars[^1].Close);
+        var low=bars.Min(b=>b.Low);var high=bars.Max(b=>b.High);
+        // The approximate zone width is a research input in native currency, not an execution tick.
+        var tick=c.DailyRebound?c.VolumeZoneBinSize:new Instrument("005930",Exchange.KRX).Tick(bars[^1].Close);
         var size=Math.Max(c.VolumeZoneBinSize,(high-low)/Math.Max(1,c.VolumeZoneMaxBins-1));size=decimal.Ceiling(size/tick)*tick;EffectiveBinSize=size;
         // Dense price bins avoid a tree lookup for every bar/bin pair. Keep the original
         // per-bar allocation and summation order, including the last-bin decimal remainder.
@@ -79,15 +81,24 @@ public sealed class ApproximateVolumeZoneProvider:ISupportProvider
         if(!c.UseApproximateVolumeZone||history.Count<c.VolumeZoneLookbackDays)return [];
         var all=Allocate(history,c);if(all.Count==0||all.Max(b=>b.Volume)<=0)return [];var threshold=all.Max(b=>b.Volume)*c.VolumeZoneThresholdPercent/100;
         var groups=new List<List<ApproximateBin>>();foreach(var bin in all.Where(b=>b.Volume>=threshold)){if(groups.Count==0||bin.Lower>groups[^1][^1].Upper*(1+c.VolumeZoneMergeRangePercent/100))groups.Add([]);groups[^1].Add(bin);}
-        var date=DailyDates.Of(history[^1]);return groups.Select(g=>{var lo=Math.Max(.0001m,g[0].Lower);var hi=g[^1].Upper;var center=g.Sum(b=>(b.Lower+b.Upper)/2*b.Volume)/g.Sum(b=>b.Volume);return new SupportCandidate("APPROX:"+lo+":"+hi,SupportKind.ApproximateVolumeZone,lo,center,hi,date,date,$"일봉 근사 거래량 구간 · bin {EffectiveBinSize:N0}원");}).ToArray();
+        var date=DailyDates.Of(history[^1]);return groups.Select(g=>{var lo=Math.Max(.0001m,g[0].Lower);var hi=g[^1].Upper;var center=g.Sum(b=>(b.Lower+b.Upper)/2*b.Volume)/g.Sum(b=>b.Volume);return new SupportCandidate("APPROX:"+lo+":"+hi,SupportKind.ApproximateVolumeZone,lo,center,hi,date,date,$"일봉 근사 거래량 구간 · 구간 폭 {EffectiveBinSize:0.####} {(c.DailyRebound&&c.ReboundExchange!=Exchange.KRX?"USD":"원")}");}).ToArray();
     }
 }
 public static class SupportClustering
 {
-    public static SupportCluster[] Build(IEnumerable<SupportCandidate> source,decimal range)
+    public static SupportCluster[] Build(IEnumerable<SupportCandidate> source,decimal range,bool boundFullWidth=false)
     {
         var rows=source.GroupBy(s=>s.Id).Select(g=>g.First()).Where(s=>s.Center>0&&s.Lower>0&&s.Lower<=s.Center&&s.Center<=s.Upper).OrderBy(s=>s.Center).ThenBy(s=>s.Id,StringComparer.Ordinal).ToArray();var groups=new List<List<SupportCandidate>>();
-        foreach(var row in rows){if(groups.Count==0||(row.Center/groups[^1][^1].Center-1)*100>range)groups.Add([]);groups[^1].Add(row);}
+        foreach(var row in rows)
+        {
+            if(boundFullWidth&&(row.Upper/row.Lower-1)*100>range)continue;
+            if(groups.Count==0){groups.Add([row]);continue;}
+            var group=groups[^1];
+            var width=boundFullWidth?
+                (Math.Max(row.Upper,group.Max(s=>s.Upper))/Math.Min(row.Lower,group.Min(s=>s.Lower))-1)*100:
+                (row.Center/group[^1].Center-1)*100;
+            if(width>range)groups.Add([row]);else group.Add(row);
+        }
         return groups.Select(g=>new SupportCluster(g.Min(s=>s.Lower),g.Average(s=>s.Center),g.Max(s=>s.Upper),g.ToArray())).ToArray();
     }
 }

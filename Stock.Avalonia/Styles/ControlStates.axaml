@@ -99,6 +99,8 @@
                     <Grid Background="Transparent">
                         <Border Name="StockComboShell" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" />
                         <ContentPresenter Name="StockSelection" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Foreground="{TemplateBinding Foreground}" Margin="12,8,34,8" VerticalAlignment="Center" IsHitTestVisible="False" IsVisible="{TemplateBinding IsEditable, Converter={x:Static BoolConverters.Not}}" />
+                        <TextBlock Text="{TemplateBinding PlaceholderText}" Name="StockEmptySelection" IsVisible="{Binding !ItemCount, RelativeSource={RelativeSource TemplatedParent}}"
+                                   Foreground="#6B7684" Margin="12,0,34,0" VerticalAlignment="Center" IsHitTestVisible="False" />
                         <TextBox Name="PART_EditableTextBox" Text="{TemplateBinding Text,Mode=TwoWay}" PlaceholderText="{TemplateBinding PlaceholderText}" IsVisible="{TemplateBinding IsEditable}" Margin="4,2,34,2" BorderThickness="0" Background="Transparent" Padding="7,4">
                             <!-- Keep Fluent text editing/IME, but share the combo's one border. -->
                             <TextBox.Resources>

@@ -38,7 +38,7 @@ internal static partial class Program
         using(var api=new PublicMarketData(new ForeignResearchHandler()))
         {
             var stock=api.Search("애플","해외",CancellationToken.None).GetAwaiter().GetResult().Single();var data=api.History(stock,CancellationToken.None).GetAwaiter().GetResult();
-            Check(stock.ProviderCode=="AAPL.O"&&data.Bars.Length==2&&data.Source.Contains("네이버"),"Apple ticker/Korean search loads Naver daily OHLCV using the opaque StockViewer provider ID");
+            Check(stock.ProviderCode=="AAPL.O"&&data.Bars.Length==2&&data.Source=="미국 과거 일봉 · USD","Apple ticker/Korean search loads Naver daily OHLCV using the opaque StockViewer provider ID");
             Check(DailyDates.Of(data.Bars[0])==new DateOnly(2025,11,3)&&data.Bars[0].Time.Offset==TimeSpan.FromHours(-5),"US daily bars retain the Eastern trading date and DST offset");
             var members=api.Universe("S&P500+나스닥100",10,CancellationToken.None).GetAwaiter().GetResult();Check(members.Count==1&&members[0].Indices.Length==2,"combined index universe deduplicates shared constituents and preserves both memberships");
             var foreignRows=data.Bars.Select((b,i)=>new StrategyBar(b,b.Time,b.Time,i,null,"네이버 USD")).ToArray();

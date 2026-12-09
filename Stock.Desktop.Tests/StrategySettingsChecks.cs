@@ -36,17 +36,19 @@ internal static partial class Program
         var time=inputs.Where(i=>((LegacyParameter)i.DataContext!).HasTimeUnit).ToArray();Check(time.Length>20&&time.All(i=>i.Content is Grid g&&g.Children.OfType<ComboBox>().Any()),"every Bin duration and timeframe has an adjacent unit combo");
         var fixedUnits = inputs.Where(i => i.DataContext is LegacyParameter p && p.DisplayUnit.Length > 0).ToArray();
         Check(fixedUnits.Length > 90 && fixedUnits.All(i =>
-            i.Content is TextBox { InnerRightContent: TextBlock label } box
+            i.Content is Grid grid
+            && grid.Children[0] is TextBox box
+            && grid.Children[1] is TextBlock label && Grid.GetColumn(label)==1
             && label.Text == ((LegacyParameter)i.DataContext!).DisplayUnit
             && label.IsEffectivelyVisible
-            && box.Text == ((LegacyParameter)i.DataContext!).Text),
+            && box.Text == ((LegacyParameter)i.DataContext!).InputText),
             "fixed units are visibly rendered in actual parameter editors, independent of the saved numeric text");
         LegacyParameter Field(string path) => (LegacyParameter)inputs.Single(i => ((LegacyParameter)i.DataContext!).Path == path).DataContext!;
-        Check(Field("commonParameters.MinPrice").DisplayUnit == "기준 금액"
+        Check(Field("commonParameters.MinPrice").DisplayUnit.EndsWith("기준 금액")
             && Field("options.KrwAmountScale").DisplayUnit == "배"
             && Field("market.countryProfiles.krx.plannedInvestment").DisplayUnit == "KRW"
             && Field("market.countryProfiles.us.plannedInvestment").DisplayUnit == "USD"
-            && Field("market.countryProfiles.us.fees.0.perShare").DisplayUnit == "USD/주"
+            && Field("market.countryProfiles.us.fees.0.perShare").DisplayUnit.EndsWith("USD/주")
             && Field("market.countryProfiles.us.fees.0.from").DisplayUnit == "YYYY-MM-DD"
             && Field("market.countryProfiles.us.fees.0.knownAt").DisplayUnit == "시차 포함",
             "Inje and country-specific Bin amounts, per-share fees and date formats use distinct labels");
@@ -54,8 +56,8 @@ internal static partial class Program
         var elapsedInput = (Grid)inputs.Single(i => ReferenceEquals(i.DataContext, Field("regime.lookback"))).Content!;
         Check(barInput.Children.OfType<ComboBox>().Single().SelectedItem is ParameterChoice { Label: "분봉" }
             && elapsedInput.Children.OfType<ComboBox>().Single().SelectedItem is ParameterChoice { Label: "분" }
-            && panel.FindControl<TextBox>("BinCashUsdInput")!.InnerRightContent is TextBlock { Text: "USD", IsEffectivelyVisible: true }
-            && panel.FindControl<TextBox>("BinCashKrwInput")!.InnerRightContent is TextBlock { Text: "KRW", IsEffectivelyVisible: true },
+            && panel.FindControl<TextBlock>("BinCashUsdSuffix") is TextBlock { Text: "USD", IsEffectivelyVisible: true }
+            && panel.FindControl<TextBlock>("BinCashKrwSuffix") is TextBlock { Text: "KRW", IsEffectivelyVisible: true },
             "active bar and duration choices plus both initial cash units are visible");
         using (var unitFrame = window.CaptureRenderedFrame())
             unitFrame!.Save(Path.Combine(output, "strategy-units.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);

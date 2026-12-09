@@ -17,7 +17,7 @@
 
 검사: `Stock.Desktop.Tests/PublicPriceChecks.cs` 합성 HTTP·시간외·조회 제한·취소, 같은 시점의 StockViewer/현재 앱 공개 가격 비교(삼성전자·애플), 전체 UI 회귀. 아래는 과거 네이버 연결 기록이다.
 
-﻿# 네이버 공개 KRX 시세
+﻿# 당시 제공처의 KRX 시세
 
 키 없이 공개 응답을 읽으며 개인 토큰이나 쿠키를 전달하지 않는다.
 

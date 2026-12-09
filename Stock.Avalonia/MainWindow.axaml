@@ -34,7 +34,7 @@
                     <Border Classes="card" Padding="16">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Top">
-                                <ComboBox ItemsSource="{Binding Regions}" SelectedItem="{Binding Region,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                                <local:StockComboBox ItemsSource="{Binding Regions}" SelectedItem="{Binding Region,Mode=TwoWay}" HorizontalAlignment="Stretch" />
                                 <TextBox x:Name="StockSearch" Text="{Binding Query,Mode=TwoWay}" Margin="0,12,0,8" ToolTip.Tip="삼성전자, 애플 등 종목 이름을 입력하고 Enter를 누르세요.">
                                     <TextBox.KeyBindings>
                                         <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
@@ -55,7 +55,7 @@
                         </DockPanel>
                     </Border>
                     <Border x:Name="ChartCard" Grid.Column="2" Classes="card" Padding="16">
-                        <Grid RowDefinitions="Auto,Auto,*,Auto">
+                        <Grid RowDefinitions="Auto,Auto,*">
                             <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Margin="0,0,8,0">
                                     <WrapPanel>
@@ -68,7 +68,7 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" MaxWidth="285">
                                     <WrapPanel HorizontalAlignment="Right">
-                                        <ComboBox ItemsSource="{Binding WatchGroups}" SelectedItem="{Binding SelectedWatchGroup,Mode=TwoWay}" DisplayMemberBinding="{Binding Name}" Width="112" MinWidth="0" Margin="0,0,6,4" />
+                                        <local:StockComboBox ItemsSource="{Binding WatchGroups}" SelectedItem="{Binding SelectedWatchGroup,Mode=TwoWay}" DisplayMemberBinding="{Binding Name}" Width="112" MinWidth="0" Margin="0,0,6,4" />
                                         <Button Content="{Binding ChartWatchStar}" Command="{Binding ToggleWatch}" Classes="secondary" Padding="8,7" Foreground="#3182F6" />
                                     </WrapPanel>
                                     <WrapPanel HorizontalAlignment="Right">
@@ -100,8 +100,8 @@
                                     </ListBox.ItemTemplate>
                                 </ListBox>
                                 <StackPanel Orientation="Horizontal" IsVisible="{Binding Online}" Margin="8,0,4,4">
-                                    <ComboBox ItemsSource="{Binding ChartValues}" SelectedItem="{Binding ChartValue,Mode=TwoWay}" Width="64" MinWidth="0" IsEnabled="{Binding ChartCustomAvailable}" />
-                                    <ComboBox ItemsSource="{Binding ChartUnits}" SelectedItem="{Binding ChartUnit,Mode=TwoWay}" Width="72" MinWidth="0" Margin="4,0" IsEnabled="{Binding ChartCustomAvailable}" />
+                                    <local:StockComboBox ItemsSource="{Binding ChartValues}" SelectedItem="{Binding ChartValue,Mode=TwoWay}" Width="64" MinWidth="0" IsEnabled="{Binding ChartCustomAvailable}" />
+                                    <local:StockComboBox ItemsSource="{Binding ChartUnits}" SelectedItem="{Binding ChartUnit,Mode=TwoWay}" Width="72" MinWidth="0" Margin="4,0" IsEnabled="{Binding ChartCustomAvailable}" />
                                     <Button Content="지정봉" Command="{Binding ApplyChartTimeframe}" ToolTip.Tip="{Binding ChartCustomHelp}" Padding="8,6" Classes="secondary" />
                                 </StackPanel>
                                 <ListBox ItemsSource="{Binding VisibleChartPeriods}" SelectedItem="{Binding ChartPeriod,Mode=TwoWay}" Classes="pills" Margin="6,0,0,0">
@@ -122,7 +122,6 @@
                                     </StackPanel>
                                 </Border>
                             </Grid>
-                            <TextBlock Grid.Row="3" Text="{Binding ChartDataInfo}" FontSize="9" Foreground="#8B95A1" TextTrimming="CharacterEllipsis" Margin="0,0,0,2" />
                         </Grid>
                     </Border>
                     <Border x:Name="RightToolsPanel" Grid.Column="4" Classes="card rightTools" Padding="10">

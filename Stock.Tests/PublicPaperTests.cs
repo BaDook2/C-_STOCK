@@ -14,7 +14,7 @@ internal static partial class Program
         var warmup=Enumerable.Range(0,2).Select(i=>new StrategyBar(DailyBar(i,100),DailyTime(i,9,0),DailyTime(i),i,4000000000,"PUBLIC_TEST")).ToArray();
         var plan=new LiveBatchPlan([new(DailyStock,"진단",settings,20000){Oversold=new(cfg,new(1,BarUnit.Minute),warmup,DailyFacts(5),PublicPaper:true)}],20000,10000);
         var batch=new RealtimePaperStrategyBatch(db,()=>now);batch.Start(plan);
-        CurrentMarketSnapshot Snapshot(decimal price,decimal volume)=>new(DailyStock,new(DailyStock.Name,price,price-100,price-100,now,"OPEN"),now,100,100,price,volume,volume*price,"네이버 KRX 공개 시세",TimeSpan.FromSeconds(7),ExchangeTimestamp:false);
+        CurrentMarketSnapshot Snapshot(decimal price,decimal volume)=>new(DailyStock,new(DailyStock.Name,price,price-100,price-100,now,"OPEN"),now,100,100,price,volume,volume*price,"KRX 시세",TimeSpan.FromSeconds(7),ExchangeTimestamp:false);
         now=DailyTime(2,9,0).AddSeconds(59);batch.OnPublicSnapshot(Snapshot(80,1000));
         now=DailyTime(2,9,1);var bar=new StrategyBar(new(now,100,100,80,80,1000),now.AddMinutes(-1),now,10,100000,"PUBLIC_TEST");batch.OnPublicBar(DailyStock.Key,bar);
         batch.Pulse().GetAwaiter().GetResult();Check(batch.Snapshot().Rows.Single().Pending==0,"public completed-bar signal cannot order using its earlier snapshot");

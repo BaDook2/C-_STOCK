@@ -121,7 +121,7 @@ public sealed partial class PublicMarketData:IPublicCurrentBatchData,IFastCurren
         var observed=DateTime.TryParseExact(Text(root,"time"),"yyyyMMddHHmmss",CultureInfo.InvariantCulture,DateTimeStyles.None,out var serverTime)
             ?new DateTimeOffset(serverTime,TimeSpan.FromHours(9)):received;
         DateTimeOffset? traded=DateTimeOffset.TryParse(Text(row,"localTradedAt"),CultureInfo.InvariantCulture,DateTimeStyles.None,out var tradeTime)?tradeTime:null;
-        var source="네이버 공개 시세 · "+(domestic?"KRX":"미국");
+        var source="시장 시세 · "+(domestic?"KRX":"미국");
         if(row.TryGetProperty("currencyType",out var currency)&&currency.ValueKind==JsonValueKind.Object&&Text(currency,"code")!=stock.Currency)throw new InvalidOperationException("공개 현재가 통화가 일치하지 않습니다.");
         if(row.TryGetProperty("stockExchangeType",out var exchange)&&Number(Text(exchange,"delayTime")) is >0 and var delay)source+=$" · {delay:N0}분 지연";
         if(domestic&&Text(row,"marketSessionType")=="afterMarket")source+=" · 애프터마켓";
@@ -146,7 +146,7 @@ public sealed partial class PublicMarketData:IPublicCurrentBatchData,IFastCurren
             if(basis<=0)continue;
             price=value;previous=basis;traded=at;extendedSelected=true;
             var label=session switch{"PRE_MARKET"=>"프리마켓","AFTER_MARKET"=>"애프터마켓",_=>"메인마켓"};
-            source=domestic?"네이버 공개 시세 · NXT · "+label:source+" · "+label;
+            source=domestic?"시장 시세 · NXT · "+label:source+" · "+label;
             volume=Number(Text(extended,"accumulatedTradingVolumeRaw"));
         }
         state=open?"OPEN":closed?"CLOSE":state;
@@ -172,7 +172,7 @@ public sealed partial class PublicMarketData:IPublicCurrentBatchData,IFastCurren
         var interval=Number(Text(result,"pollingInterval"))??7000;
         var requested=TimeSpan.FromMilliseconds((double)Math.Max(1000,interval));
         var cadence=requested;
-        return new(stock,quote,received,N("ov"),N("hv"),N("lv"),N("aq"),N("aa"),"네이버 KRX 공개 시세 · 지연 가능",cadence,ExchangeTimestamp:false);
+        return new(stock,quote,received,N("ov"),N("hv"),N("lv"),N("aq"),N("aa"),"KRX 시세 · 지연 가능",cadence,ExchangeTimestamp:false);
     }
     public async Task<DailySecurityStatus?> CurrentSecurity(StockItem stock,CancellationToken token)
     {

@@ -40,6 +40,16 @@ internal static class NativeSmoke
                 {
                     model.ActiveTab=2;await Task.Delay(250);
                     var panel=window.GetVisualDescendants().OfType<StrategyPanel>().Single();
+                    model.Strategies.Selected="낙주 반등";
+                    await Task.Delay(150);
+                    if(panel.FindControl<CheckBox>("ReboundUse")?.IsChecked!=true||
+                        panel.FindControl<CheckBox>("PennyUse")?.IsChecked!=false||
+                        panel.FindControl<Expander>("LegacyProfileSettings")?.IsVisible!=false)
+                        throw new InvalidOperationException("New strategy selection is not visible");
+                    using(var frame=new RenderTargetBitmap(new PixelSize(1480,980)))
+                    {frame.Render(window);frame.Save(Path.Combine(output,"native-strategy-selection.png"),PngBitmapEncoderOptions.Default);}
+                    model.Strategies.Selected=Stock.Core.Strategies.StrategySampleCatalog.All().First().Name;
+                    await Task.Delay(150);
                     panel.FindControl<Expander>("InjeStrategyExpander")!.IsExpanded=false;panel.FindControl<Expander>("BinStrategyExpander")!.IsExpanded=false;await Task.Delay(150);
                     if(!panel.FindControl<CheckBox>("InjeUse")!.IsEffectivelyVisible||!panel.FindControl<CheckBox>("BinUse")!.IsEffectivelyVisible)throw new InvalidOperationException("Strategy header toggles are not visible");
                     using(var frame=new RenderTargetBitmap(new PixelSize(1480,980))){frame.Render(window);frame.Save(Path.Combine(output,"native-strategies.png"),PngBitmapEncoderOptions.Default);}
@@ -47,7 +57,7 @@ internal static class NativeSmoke
                     foreach(var e in panel.FindControl<Expander>("BinStrategyExpander")!.GetVisualDescendants().OfType<Expander>().Take(3))e.IsExpanded=true;
                     await Task.Delay(150);using(var frame=new RenderTargetBitmap(new PixelSize(1480,980))){frame.Render(window);frame.Save(Path.Combine(output,"native-bin-parameters.png"),PngBitmapEncoderOptions.Default);}
                 }
-                File.WriteAllText(Path.Combine(output,"result.json"),Serialization.Pack(new{Success=ready,StrategySettingsVerified=ready,StrategySamplesVerified=samplesVerified,SampleProfileCount=9,NoBrokerCalls=true,SyntheticOnly=true,Candles=model.ChartBars.Length,Quotes=market.Quotes,Visible=window.IsVisible,Runtime=System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier,OS=System.Runtime.InteropServices.RuntimeInformation.OSDescription}));desktop.Shutdown(ready?0:1);
+                File.WriteAllText(Path.Combine(output,"result.json"),Serialization.Pack(new{Success=ready,StrategySettingsVerified=ready,ModernStrategySettingsVerified=ready,StrategySamplesVerified=samplesVerified,SampleProfileCount=9,NoBrokerCalls=true,SyntheticOnly=true,Candles=model.ChartBars.Length,Quotes=market.Quotes,Visible=window.IsVisible,Runtime=System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier,OS=System.Runtime.InteropServices.RuntimeInformation.OSDescription}));desktop.Shutdown(ready?0:1);
             }
             catch(Exception error) when(error is not OutOfMemoryException){StartupDiagnostics.Record(error);File.WriteAllText(Path.Combine(output,"result.json"),Serialization.Pack(new{Success=false,NoBrokerCalls=true,ErrorType=error.GetType().Name}));desktop.Shutdown(1);}
         };

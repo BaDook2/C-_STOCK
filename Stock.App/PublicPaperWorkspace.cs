@@ -77,8 +77,8 @@ public sealed partial class WorkspaceViewModel
     }
     private static StrategyBar[] PublicPaperBars(PriceBar[] raw,BarSpecification spec,HistoricalFacts facts,DateTimeOffset asOf)
     {
-        if(spec.Unit==BarUnit.Day)return raw.Where(b=>b.IsComplete&&b.Time<=asOf).Select((b,i)=>new StrategyBar(b,new DateTimeOffset(DailyDates.Of(b).ToDateTime(new TimeOnly(9,0)),TimeSpan.FromHours(9)),b.Time,i+1,(b.Open+b.High+b.Low+b.Close)/4*b.Volume,"네이버 KRX 공개 일봉 · 거래대금 추정 · 모의 전용")).ToArray();
-        var minutes=raw.Select((b,i)=>new StrategyBar(new(b.Time.AddMinutes(1),b.Open,b.High,b.Low,b.Close,b.Volume,b.IsComplete&&b.Time.AddMinutes(1)<=asOf),b.Time,b.Time.AddMinutes(1),i+1,(b.Open+b.High+b.Low+b.Close)/4*b.Volume,"네이버 KRX 공개 분봉 · 거래대금 추정 · 모의 전용")).ToArray();
+        if(spec.Unit==BarUnit.Day)return raw.Where(b=>b.IsComplete&&b.Time<=asOf).Select((b,i)=>new StrategyBar(b,new DateTimeOffset(DailyDates.Of(b).ToDateTime(new TimeOnly(9,0)),TimeSpan.FromHours(9)),b.Time,i+1,(b.Open+b.High+b.Low+b.Close)/4*b.Volume,"KRX 과거 일봉 · 거래대금 추정 · 모의 전용")).ToArray();
+        var minutes=raw.Select((b,i)=>new StrategyBar(new(b.Time.AddMinutes(1),b.Open,b.High,b.Low,b.Close,b.Volume,b.IsComplete&&b.Time.AddMinutes(1)<=asOf),b.Time,b.Time.AddMinutes(1),i+1,(b.Open+b.High+b.Low+b.Close)/4*b.Volume,"KRX 과거 분봉 · 거래대금 추정 · 모의 전용")).ToArray();
         return StrategyBarAggregator.FromMinutes(minutes,spec,facts.Sessions,asOf).Bars;
     }
     /// <summary>Offline analysis always uses completed daily candles; unfinished quotes stay display-only.</summary>
