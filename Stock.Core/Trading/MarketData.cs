@@ -106,7 +106,13 @@ public sealed class WireSocket : IWireSocket
     {using var memory=new MemoryStream();var buffer=new byte[16384];WebSocketReceiveResult r;do{r=await socket.ReceiveAsync(new ArraySegment<byte>(buffer),token);if(r.MessageType==WebSocketMessageType.Close)throw new IOException("WS closed");memory.Write(buffer,0,r.Count);if(memory.Length>2_000_000)throw new IOException("WS frame limit");}while(!r.EndOfMessage);return Encoding.UTF8.GetString(memory.ToArray());}
     public ValueTask DisposeAsync(){socket.Dispose();return ValueTask.CompletedTask;}
 }
-public sealed class KiwoomMarketDataProvider(Func<Task<string>> tokenProvider,IReadOnlyList<Instrument> instruments,DataSettings settings,Action<string> status,Func<IWireSocket>? factory=null,bool live=false) : IMarketDataProvider
+/// <summary>A gap indicates a suspected unobserved interval. Local counters are not exchange sequence numbers.</summary>
+public sealed record KiwoomFeedNotice(DateTimeOffset At,string Market,string Event,DateTimeOffset? GapStart,
+    DateTimeOffset? LastAcceptedAt,int DroppedLowerBound,string? Detail);
+public sealed record KiwoomMarketFrame(DateTimeOffset ReceivedAt,string Market,string Payload);
+
+public sealed class KiwoomMarketDataProvider(Func<Task<string>> tokenProvider,IReadOnlyList<Instrument> instruments,DataSettings settings,Action<string> status,Func<IWireSocket>? factory=null,bool live=false,
+    Action<KiwoomFeedNotice>? onNotice=null,Action<KiwoomMarketFrame>? onFrame=null,bool drainOnStop=false) : IMarketDataProvider
 {
     public string Description=>(live?"키움 실전":"키움 모의")+" 서버 실시간 · 구독 종목만";
     private readonly CancellationTokenSource stop=new();
@@ -119,36 +125,85 @@ public sealed class KiwoomMarketDataProvider(Func<Task<string>> tokenProvider,IR
         var channel=Channel.CreateBounded<MarketEvent>(new BoundedChannelOptions(settings.BufferCapacity){FullMode=BoundedChannelFullMode.Wait,SingleReader=true});
         async Task Pump(bool us)
         {
-            var items=instruments.Where(i=>(i.Exchange!=Exchange.KRX)==us).ToArray();if(items.Length==0)return;int attempt=0;
+            var items=instruments.Where(i=>(i.Exchange!=Exchange.KRX)==us).ToArray();
+            if(items.Length==0)return;
+            var market=us?"US":"KRX";
+            DateTimeOffset? lastAccepted=null,gapStart=null;
+            int attempt=0;
+            void Notice(string kind,int dropped=0,string? detail=null)
+                =>Emit(onNotice,new(DateTimeOffset.UtcNow,market,kind,gapStart,lastAccepted,dropped,detail));
+            void OpenGap(string reason,int dropped=0)
+            {
+                gapStart??=lastAccepted??DateTimeOffset.UtcNow;
+                Notice("gap_open",dropped,reason);
+            }
+            Notice("capture_started");
             while(!linked.IsCancellationRequested)
             {
                 await using var socket=factory?.Invoke()??new WireSocket();
                 try
                 {
+                    Notice(gapStart.HasValue?"reconnect_attempt":"connect_attempt",detail:(attempt+1).ToString(CultureInfo.InvariantCulture));
                     var auth=await tokenProvider();await socket.Connect(new Uri((live?"wss://api.kiwoom.com:10000/api/":"wss://mockapi.kiwoom.com:10000/api/")+(us?"us":"dostk")+"/websocket"),linked.Token);
                     await socket.Send(Serialization.Pack(new{trnm="LOGIN",token=auth}),linked.Token);
                     using(var login=JsonDocument.Parse(await socket.Receive(linked.Token)))if(KiwoomTickParser.Text(login.RootElement,"return_code")!="0")throw new InvalidOperationException("WS 인증 실패");
                     await socket.Send(Registration(items,us),linked.Token);attempt=0;status((us?"미국":"국내")+" WebSocket 연결·등록 요청");var connected=DateTimeOffset.UtcNow;
                     while(!linked.IsCancellationRequested)
                     {
-                        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(linked.Token);timeout.CancelAfter(TimeSpan.FromSeconds(90));var json=await socket.Receive(timeout.Token);using var message=JsonDocument.Parse(json);var kind=KiwoomTickParser.Text(message.RootElement,"trnm");
+                        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(linked.Token);timeout.CancelAfter(TimeSpan.FromSeconds(90));var json=await socket.Receive(timeout.Token);var received=DateTimeOffset.UtcNow;using var message=JsonDocument.Parse(json);var kind=KiwoomTickParser.Text(message.RootElement,"trnm");
                         if(kind=="PING"){await socket.Send(json,linked.Token);continue;}
-                        if(kind is "REG" or "REMOVE"){if(KiwoomTickParser.Text(message.RootElement,"return_code")!="0")throw new InvalidOperationException("실시간 등록/해지 거부");status("구독 등록 확인");continue;}
-                        foreach(var e in KiwoomTickParser.Parse(json,DateTimeOffset.UtcNow,ref sequence))if(!channel.Writer.TryWrite(e)){status("버퍼 초과: 데이터 손실, 수신 중지");throw new BufferOverflowException();}
+                        if(kind is "REG" or "REMOVE"){if(KiwoomTickParser.Text(message.RootElement,"return_code")!="0")throw new InvalidOperationException("실시간 등록/해지 거부");status("구독 등록 확인");if(kind=="REG")Notice("subscription_ack");continue;}
+                        if(onFrame!=null&&kind=="REAL"&&message.RootElement.TryGetProperty("data",out var frameRows)&&
+                           frameRows.ValueKind==JsonValueKind.Array&&frameRows.GetArrayLength()>0&&
+                           frameRows.EnumerateArray().All(row=>KiwoomTickParser.Text(row,"type") is "0B" or "0D" or "FE" or "FT"))
+                            Emit(onFrame,new(received,market,json));
+                        var parsed=KiwoomTickParser.Parse(json,received,ref sequence);
+                        for(var i=0;i<parsed.Count;i++)
+                        {
+                            var e=parsed[i];
+                            if(!channel.Writer.TryWrite(e))
+                            {
+                                OpenGap("receive_buffer_overflow",parsed.Count-i);
+                                status("버퍼 초과: 데이터 손실, 수신 중지");
+                                throw new BufferOverflowException();
+                            }
+                            lastAccepted=e.ReceivedTime;
+                            if(gapStart.HasValue)
+                            {
+                                Notice("first_event_after_reconnect");
+                                gapStart=null;
+                            }
+                        }
                         if(DateTimeOffset.UtcNow-connected>TimeSpan.FromHours(12))throw new IOException("주기적 인증 확인");
                     }
                 }
                 catch(BufferOverflowException){linked.Cancel();throw;}
+                catch(RecorderWriteException){linked.Cancel();throw;}
                 catch(OperationCanceledException) when(linked.IsCancellationRequested){}
-                catch(Exception){status("WebSocket 단절/오류: 누락 구간 존재, 자동매매 중지 후 재접속");attempt++;await Task.Delay(TimeSpan.FromSeconds(Math.Min(settings.ReconnectSeconds,Math.Pow(2,Math.Min(attempt,6)))),linked.Token);}
+                catch(Exception error)
+                {
+                    OpenGap(error is OperationCanceledException?"receive_timeout":error.GetType().Name);
+                    status("WebSocket 단절/오류: 누락 구간 존재, 자동매매 중지 후 재접속");
+                    attempt++;
+                    try{await Task.Delay(TimeSpan.FromSeconds(Math.Min(settings.ReconnectSeconds,Math.Pow(2,Math.Min(attempt,6)))),linked.Token);}
+                    catch(OperationCanceledException) when(linked.IsCancellationRequested){}
+                }
                 finally {try{using var end=new CancellationTokenSource(1000);await socket.Send(Registration(items,us,true),end.Token);}catch{/* Socket disposal also releases registration. */}}
             }
+            Notice("capture_stopped");
         }
         async Task Produce(){try{await Task.WhenAll(Pump(false),Pump(true));channel.Writer.TryComplete();}catch(Exception ex){channel.Writer.TryComplete(ex);}}
         var producer=Produce();
-        try{await foreach(var e in channel.Reader.ReadAllAsync(cancellationToken))yield return e;}
+        try{await foreach(var e in channel.Reader.ReadAllAsync(drainOnStop?CancellationToken.None:cancellationToken))yield return e;}
         finally{linked.Cancel();try{await producer;}catch(OperationCanceledException){}}
     }
     public ValueTask DisposeAsync(){stop.Cancel();stop.Dispose();return ValueTask.CompletedTask;}
+    private static void Emit<T>(Action<T>? handler,T item)
+    {
+        if(handler==null)return;
+        try{handler(item);}
+        catch(Exception error) when(error is not OutOfMemoryException){throw new RecorderWriteException(error);}
+    }
+    private sealed class RecorderWriteException(Exception error):IOException("Kiwoom recorder callback failed.",error);
     private sealed class BufferOverflowException:Exception;
 }

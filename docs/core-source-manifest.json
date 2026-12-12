@@ -452,7 +452,7 @@
   {
     "Path": "Stock.Core/Trading/MarketData.cs",
     "HashMode": "Utf8Lf",
-    "Sha256": "56C200CC700A78A1F2D2D1E1BF6B97B0F6A04E24A346F7C7BDC83CDB8872918B"
+    "Sha256": "9EA913E294417B5E97FBE1E02AD6F5E65AF3BD185E7DA556EAD430776EB6FB90"
   },
   {
     "Path": "Stock.Core/Trading/MarketModels.cs",
